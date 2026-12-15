@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BILRESA Icon-Builder</title>
+<style>
+:root{--bg:#f4f3ef;--panel:#fff;--ink:#1a1a1c;--mut:#6c6c70;--line:#dedcd6;--acc:#1f6f4f;--acc2:#e8f1ec;--warn:#8a5a00;--r:12px;font-synthesis-weight:none}
+@media(prefers-color-scheme:dark){:root{--bg:#141416;--panel:#1d1d20;--ink:#eceaE6;--mut:#9a9a9f;--line:#333338;--acc:#49b084;--acc2:#1c2e26}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+h1,h2,h3,h4{margin:0;font-weight:600;letter-spacing:-.01em}
+button{font:inherit;color:inherit;cursor:pointer}
+.wrap{max-width:1140px;margin:0 auto;padding:22px 18px 60px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.mut{color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+header.top{margin-bottom:18px}
+header.top h1{font-size:25px}
+header.top p{margin:6px 0 0;color:var(--mut);max-width:62ch}
+</style>
+<header class="top">
+  <h1>BILRESA Icon Builder</h1>
+  <p>Several icons per button &ndash; for single, double and long press. Drop in the original file, pick icons, download a ready-to-slice 3MF.</p>
+</header>
+
+<style>
+#drop{display:flex;gap:14px;align-items:center;padding:16px 18px;margin-bottom:16px;border:1.5px dashed var(--line);border-radius:var(--r);background:var(--panel);cursor:pointer}
+#drop.hover{border-color:var(--acc);background:var(--acc2)}
+#drop.ok{border-style:solid;border-color:var(--acc)}
+#drop .big{font-size:22px;width:38px;text-align:center}
+#fileinfo{font-size:13.5px;color:var(--mut);margin-top:3px}
+#fileinfo strong{color:var(--ink);font-weight:600}
+</style>
+<div id="drop" class="card">
+  <div class="big">📦</div>
+  <div>
+    <div><strong>Drop the original 3MF here</strong> or click</div>
+    <div id="fileinfo">&ldquo;IKEA BILRESA &ndash; Dual Wall Switch Conversion&rdquo; from MakerWorld, as downloaded.</div>
+  </div>
+</div>
+<input type="file" id="file" accept=".3mf" hidden>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(330px,420px);gap:16px;align-items:start}
+@media(max-width:860px){.main{grid-template-columns:1fr}}
+.pane{padding:14px}
+#preview{width:100%;display:block;border-radius:8px}
+.prow{display:flex;align-items:center;gap:14px;margin-top:10px;flex-wrap:wrap;font-size:13.5px}
+.prow label{display:flex;align-items:center;gap:6px;color:var(--mut);cursor:pointer}
+#previewMsg{display:none;margin-top:10px;padding:8px 10px;border-radius:8px;background:#fdf3e0;color:var(--warn);font-size:13px}
+@media(prefers-color-scheme:dark){#previewMsg{background:#2e2514}}
+.ghost{background:none;border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:13px}
+.ghost:hover{border-color:var(--acc)}
+</style>
+<div class="main">
+  <section class="card pane">
+    <canvas id="preview"></canvas>
+    <div class="prow">
+      <button class="ghost" id="swap">Swap sides</button>
+      <span class="mut">to-scale preview in the filament colours</span>
+    </div>
+    <div id="previewMsg"></div>
+  </section>
+
+  <style>
+  .side{padding:13px 14px;margin-bottom:12px}
+  .side h3{font-size:14px;margin-bottom:9px;display:flex;justify-content:space-between}
+  .side h3 span{font-weight:400;color:var(--mut);font-size:12.5px}
+  .row{display:flex;gap:9px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+  .row:first-child{border-top:none}
+  .iconbtn{width:44px;height:44px;flex:none;display:grid;place-items:center;background:var(--bg);border:1px solid var(--line);border-radius:9px}
+  .iconbtn:hover{border-color:var(--acc)}
+  .iconbtn .ph{font-size:20px;color:var(--mut)}
+  .rowinfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+  .rowname{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  select.marker{font:inherit;font-size:12.5px;padding:3px 5px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink)}
+  .ctrls{display:flex;gap:6px;align-items:center}
+  .chip{width:26px;height:24px;flex:none;border:1px solid var(--line);border-radius:7px;font-size:11px;font-weight:600;color:#fff;text-shadow:0 0 3px rgba(0,0,0,.5);padding:0}
+  .chip.light{color:#222;text-shadow:none}
+  .fil{display:flex;gap:9px;align-items:center;padding:4px 0}
+  .swatch{width:34px;height:26px;flex:none;padding:0;border:1px solid var(--line);border-radius:7px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}
+  .swatch:hover{border-color:var(--acc)}
+  .filname{flex:1;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .filname b{color:var(--ink);font-weight:600;margin-right:2px}
+  .fsel{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:var(--mut)}
+  .fsel select{font:inherit;font-size:12.5px;padding:3px 5px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink)}
+  .rowacts{display:flex;gap:3px}
+  .mini{width:26px;height:26px;border:1px solid var(--line);background:var(--panel);border-radius:7px;line-height:1;padding:0}
+  .mini:disabled{opacity:.3;cursor:default}
+  .mini.danger:hover{border-color:#c0392b;color:#c0392b}
+  .addwrap{display:flex;gap:7px}
+  .addwrap .add{width:auto;min-width:0;flex:1 1 0}
+  .addwrap .add:last-child{flex:0 1 auto;white-space:nowrap;padding-left:11px;padding-right:11px}
+  .iconbtn.empty{border-style:dashed}
+  .rowname.ph{font-style:italic;opacity:.75}
+  .add{margin-top:9px;width:100%;padding:7px;border:1px dashed var(--line);background:none;border-radius:9px;color:var(--mut);font-size:13px}
+  .add:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
+  .add:disabled{opacity:.4;cursor:default}
+  details.adv{padding:12px 14px}
+  details.adv summary{cursor:pointer;font-weight:600;font-size:14px}
+  .sl{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;margin-top:11px;font-size:13px}
+  .sl b{font-weight:500}
+  .sl input{grid-column:1/3;width:100%;accent-color:var(--acc)}
+  .sl span{color:var(--mut);font-variant-numeric:tabular-nums;font-size:12.5px}
+  .chk{display:flex;gap:7px;align-items:center;margin-top:14px;font-size:13px;cursor:pointer}
+  .hint{margin:3px 0 0;font-size:12px;color:var(--mut)}
+  </style>
+  <div>
+    <section class="card side">
+      <h3>Left button <span>top row = first gesture</span></h3>
+      <div id="rows0"></div>
+    </section>
+    <section class="card side">
+      <h3>Right button <span>top row = first gesture</span></h3>
+      <div id="rows1"></div>
+    </section>
+    <section class="card side">
+      <h3>Filaments <span>click a colour</span></h3>
+      <div id="filaments"></div>
+      <label class="fsel">Marker colour <select id="markerFil"></select></label>
+    </section>
+    <details class="card adv">
+      <summary>Layout &amp; printing</summary>
+      <div class="sl"><b>Icon size</b><span data-out="iconSize"></span><input type="range" data-style="iconSize" min="5" max="16" step="0.5"></div>
+      <div class="sl"><b>Row spacing</b><span data-out="rowGap"></span><input type="range" data-style="rowGap" min="8" max="26" step="0.5"></div>
+      <div class="sl"><b>Block vertical</b><span data-out="offsetY"></span><input type="range" data-style="offsetY" min="-32" max="32" step="0.5"></div>
+      <div class="sl"><b>Block horizontal</b><span data-out="offsetX"></span><input type="range" data-style="offsetX" min="-8" max="8" step="0.5"></div>
+      <div class="sl"><b>Marker size</b><span data-out="markerSize"></span><input type="range" data-style="markerSize" min="0.8" max="2.4" step="0.1"></div>
+      <div class="sl"><b>Marker &harr; icon gap</b><span data-out="markerGap"></span><input type="range" data-style="markerGap" min="0.5" max="6" step="0.1"></div>
+      <div class="sl"><b>Inlay depth (colour layer)</b><span data-out="depth"></span><input type="range" data-style="depth" min="0.2" max="1" step="0.1"></div>
+      <label class="chk"><input type="checkbox" id="invert"> Swap button assignment</label>
+      <p class="hint">Only needed if the rounded corners in the preview face inwards instead of outwards.</p>
+    </details>
+  </div>
+</div>
+
+<style>
+#actions{margin-top:16px;padding:14px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#actions.disabled{opacity:.5;pointer-events:none}
+.primary{background:var(--acc);color:#fff;border:none;border-radius:10px;padding:11px 18px;font-weight:600}
+.primary:hover{filter:brightness(1.08)}
+#status{font-size:13px;color:var(--mut);flex-basis:100%}
+#ziphint{display:none;font-size:12.5px;color:var(--warn);flex-basis:100%}
+.spacer{flex:1}
+</style>
+<section class="card disabled" id="actions">
+  <button class="primary" id="download">Download 3MF</button>
+  <span class="spacer"></span>
+  <button class="ghost" id="svg0">SVG left</button>
+  <button class="ghost" id="svg1">SVG right</button>
+  <button class="ghost" id="reset">reset</button>
+  <div id="ziphint">Note: in this view the file is saved as <b>.3mf.zip</b> &ndash; strip the trailing <b>.zip</b> afterwards.</div>
+  <div id="status"></div>
+</section>
+
+<style>
+.help{margin-top:16px;padding:14px 16px;font-size:13.5px;color:var(--mut)}
+.help h4{color:var(--ink);font-size:13.5px;margin-bottom:5px}
+.help ol{margin:0;padding-left:18px}
+.help li{margin:3px 0}
+.help a{color:var(--acc)}
+</style>
+<section class="card help">
+  <h4>Getting the file onto the printer</h4>
+  <ol>
+    <li>Open the file in Bambu Studio &ndash; the plate <em>&ldquo;Buttons with icons&rdquo;</em> holds both buttons.</li>
+    <li>Each colour becomes its own modifier part on its own filament &ndash; the assignment and the colours are already in the file.</li>
+    <li>The buttons print icon-side down &ndash; do not rotate them, keep the settings from the original file.</li>
+  </ol>
+  <p style="margin:9px 0 0">Icons: <a href="https://pictogrammers.com/library/mdi/" target="_blank" rel="noopener">Material Design Icons</a> (Apache&nbsp;2.0). Model: &ldquo;IKEA BILRESA &ndash; Dual Wall Switch Conversion&rdquo; on MakerWorld. Your file never leaves the browser.</p>
+</section>
+
+</div>
+
+<style>
+#picker{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:18px;z-index:9}
+#picker.open{display:flex}
+.pbox{background:var(--panel);border-radius:14px;width:min(760px,100%);max-height:86vh;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line)}
+.phead{display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+#search{flex:1;font:inherit;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
+#pickgrid{overflow:auto;padding:12px 14px}
+#pickgrid h4{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:14px 0 7px}
+#pickgrid h4:first-child{margin-top:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px}
+.pick{aspect-ratio:1;display:grid;place-items:center;background:var(--bg);border:1px solid transparent;border-radius:9px}
+.pick:hover{border-color:var(--acc);background:var(--acc2)}
+.pfoot{display:flex;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);font-size:13px;flex-wrap:wrap}
+#pickhint{color:var(--mut);font-size:12.5px;flex-basis:100%}
+.filelabel{border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer}
+.filelabel:hover{border-color:var(--acc)}
+</style>
+<div id="picker">
+  <div class="pbox">
+    <div class="phead">
+      <input id="search" placeholder="Search icons (e.g. lamp, fan, coffee) …" autocomplete="off">
+      <button class="ghost" id="closePicker">close</button>
+    </div>
+    <div id="pickgrid"></div>
+    <div class="pfoot">
+      <label class="filelabel">custom SVG …<input type="file" id="svgfile" accept=".svg,image/svg+xml" hidden></label>
+      <button class="ghost" id="clearicon">Remove icon</button>
+      <div id="pickhint"></div>
+    </div>
+  </div>
+</div>
+
+<style>
+#cpick{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:18px;z-index:10}
+#cpick.open{display:flex}
+.cbox{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:min(420px,100%);max-height:86vh;overflow:auto;padding:14px 16px 16px}
+.cbox h4{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 9px}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr));gap:6px}
+.cswatch{aspect-ratio:1;border:1px solid var(--line);border-radius:9px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}
+.cswatch:hover{outline:2px solid var(--acc);outline-offset:1px}
+.cswatch.sel{outline:2px solid var(--acc);outline-offset:1px}
+.custom{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.crow{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+#cpreview{width:46px;height:34px;border:1px solid var(--line);border-radius:8px;flex:none}
+#hex{font:inherit;font-size:13px;width:110px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);text-transform:uppercase}
+#cpname{font-size:13px;color:var(--mut);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srow{display:grid;grid-template-columns:18px 1fr;gap:8px;align-items:center;margin:5px 0;font-size:12px;color:var(--mut)}
+.srow input{width:100%}
+#sl_r{accent-color:#c12e1f}#sl_g{accent-color:#00ae42}#sl_b{accent-color:#0056b8}
+.cfoot{margin-top:14px;display:flex;justify-content:flex-end}
+</style>
+<div id="cpick">
+  <div class="cbox">
+    <h4>Bambu Lab PLA Basic</h4>
+    <div id="cpgrid"></div>
+    <div class="custom">
+      <h4>Custom colour</h4>
+      <div class="crow">
+        <div id="cpreview"></div>
+        <input id="hex" maxlength="7" spellcheck="false">
+        <span id="cpname"></span>
+      </div>
+      <div class="srow"><span>R</span><input type="range" id="sl_r" min="0" max="255"></div>
+      <div class="srow"><span>G</span><input type="range" id="sl_g" min="0" max="255"></div>
+      <div class="srow"><span>B</span><input type="range" id="sl_b" min="0" max="255"></div>
+    </div>
+    <div class="cfoot"><button class="ghost" id="closeColor">done</button></div>
+  </div>
+</div>
+
+<script type="module" src="./bundle.js"></script>
+</body>
+</html>

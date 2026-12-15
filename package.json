@@ -1,0 +1,14 @@
+{
+  "name": "bilresa-dual-wall-switch-icon-builder",
+  "version": "1.0.0",
+  "description": "Browser tool that writes custom multi-icon, multi-colour button faces into the IKEA BILRESA Dual Wall Switch Conversion 3MF.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
