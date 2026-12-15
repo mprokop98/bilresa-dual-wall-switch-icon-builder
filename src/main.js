@@ -11,7 +11,8 @@ const NOMINAL = { w: 42.5, h: 85.2, r: 4 };
 const MDI_URL = 'https://cdn.jsdelivr.net/npm/@mdi/js@7.4.47/mdi.js';
 
 const defaults = () => ({
-  style: { iconSize: 11, rowGap: 15, offsetY: -14, offsetX: 0, markerSize: 1.3, markerGap: 2.2, depth: 0.4 },
+  style: { iconSize: 11, rowGap: 15, offsetY: 0, offsetX: 0, markerSize: 1.3, markerGap: 2.2, depth: 0.4 },
+  align: 'bottom',
   filaments: ['#FFFFFF', '#A4AAAC'],
   markerFilament: 0,
   sides: [
@@ -49,6 +50,7 @@ function restore() {
       state = Object.assign(defaults(), s);
       state.style = Object.assign(defaults().style, s.style || {});
       if (!Array.isArray(state.filaments) || state.filaments.length < 2) state.filaments = defaults().filaments;
+      if (!s.align) { state.align = 'bottom'; state.style.offsetY = 0; }   // migrate pre-alignment layouts
       state.sides.forEach(sd => sd.rows.forEach(r => { if (!r.filament) r.filament = 2; }));
     }
   } catch (e) { }
@@ -138,6 +140,8 @@ function composeSide(i) {
   const res = composeButton({
     rows, ...state.style,
     markerFilament: state.markerFilament,
+    align: state.align,
+    faceH: g.h,
     outerSide: i === 0 ? -1 : 1,
   });
   const oob = checkBounds(res.groups, g.w, g.h, 2.0);
@@ -149,9 +153,10 @@ function composeSide(i) {
 function drawPreview() {
   const cv = $('#preview'), ctx = cv.getContext('2d');
   const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-  const cssW = cv.clientWidth, cssH = Math.max(260, Math.min(560, cssW * 1.05));
+  const wrap = cv.parentElement;
+  const cssW = wrap.clientWidth, cssH = wrap.clientHeight;
+  if (!cssW || !cssH) return;
   cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
-  cv.style.height = cssH + 'px';
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
 
@@ -554,6 +559,13 @@ function sideSvg(i) {
 
 /* ---------------------------------------------------------------- binding */
 
+function renderAlign() {
+  document.querySelectorAll('[data-align]').forEach(b => {
+    b.classList.toggle('on', b.dataset.align === state.align);
+    b.onclick = () => { state.align = b.dataset.align; update(); };
+  });
+}
+
 function bindStyle() {
   document.querySelectorAll('[data-style]').forEach(inp => {
     const key = inp.dataset.style;
@@ -566,6 +578,7 @@ function bindStyle() {
 }
 
 function update() {
+  renderAlign();
   renderFilaments();
   renderRows();
   drawPreview();

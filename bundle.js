@@ -2247,6 +2247,9 @@ function markerWidth(kind, s) {
 }
 function composeButton(spec) {
   const { rows, iconSize, rowGap, offsetY, offsetX, markerSize, markerGap, outerSide } = spec;
+  const align = spec.align || "bottom";
+  const faceH = spec.faceH || 85.2;
+  const edge = spec.margin == null ? 4 : spec.margin;
   const markerFil = spec.markerFilament || 0;
   const groups = [];
   const warnings = [];
@@ -2258,8 +2261,13 @@ function composeButton(spec) {
   const iCenter = -outerSide * (colW / 2 - iconSize / 2);
   const n = rows.length;
   const totalH = (n - 1) * rowGap;
+  const half = iconSize / 2;
+  let baseY = 0;
+  if (align === "bottom") baseY = -(faceH / 2 - edge) + totalH / 2 + half;
+  else if (align === "top") baseY = faceH / 2 - edge - totalH / 2 - half;
+  const originY = baseY + offsetY;
   rows.forEach((row, i2) => {
-    const y = offsetY + totalH / 2 - i2 * rowGap;
+    const y = originY + totalH / 2 - i2 * rowGap;
     const fil = row.filament || 2;
     if (row.icon && row.icon.rings && row.icon.rings.length) {
       const bb = ringsBBox(row.icon.rings);
@@ -2357,7 +2365,8 @@ var PALETTE = [
 var NOMINAL = { w: 42.5, h: 85.2, r: 4 };
 var MDI_URL = "https://cdn.jsdelivr.net/npm/@mdi/js@7.4.47/mdi.js";
 var defaults = () => ({
-  style: { iconSize: 11, rowGap: 15, offsetY: -14, offsetX: 0, markerSize: 1.3, markerGap: 2.2, depth: 0.4 },
+  style: { iconSize: 11, rowGap: 15, offsetY: 0, offsetX: 0, markerSize: 1.3, markerGap: 2.2, depth: 0.4 },
+  align: "bottom",
   filaments: ["#FFFFFF", "#A4AAAC"],
   markerFilament: 0,
   sides: [
@@ -2404,6 +2413,10 @@ function restore() {
       state = Object.assign(defaults(), s);
       state.style = Object.assign(defaults().style, s.style || {});
       if (!Array.isArray(state.filaments) || state.filaments.length < 2) state.filaments = defaults().filaments;
+      if (!s.align) {
+        state.align = "bottom";
+        state.style.offsetY = 0;
+      }
       state.sides.forEach((sd) => sd.rows.forEach((r) => {
         if (!r.filament) r.filament = 2;
       }));
@@ -2506,6 +2519,8 @@ function composeSide(i2) {
     rows,
     ...state.style,
     markerFilament: state.markerFilament,
+    align: state.align,
+    faceH: g.h,
     outerSide: i2 === 0 ? -1 : 1
   });
   const oob = checkBounds(res.groups, g.w, g.h, 2);
@@ -2514,10 +2529,11 @@ function composeSide(i2) {
 function drawPreview() {
   const cv = $("#preview"), ctx = cv.getContext("2d");
   const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-  const cssW = cv.clientWidth, cssH = Math.max(260, Math.min(560, cssW * 1.05));
+  const wrap = cv.parentElement;
+  const cssW = wrap.clientWidth, cssH = wrap.clientHeight;
+  if (!cssW || !cssH) return;
   cv.width = Math.round(cssW * dpr);
   cv.height = Math.round(cssH * dpr);
-  cv.style.height = cssH + "px";
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
   const sides = [composeSide(0), composeSide(1)];
@@ -2955,6 +2971,15 @@ function sideSvg(i2) {
 <path d="${paths}" fill="#000" fill-rule="evenodd"/>
 </svg>`;
 }
+function renderAlign() {
+  document.querySelectorAll("[data-align]").forEach((b) => {
+    b.classList.toggle("on", b.dataset.align === state.align);
+    b.onclick = () => {
+      state.align = b.dataset.align;
+      update();
+    };
+  });
+}
 function bindStyle() {
   document.querySelectorAll("[data-style]").forEach((inp) => {
     const key = inp.dataset.style;
@@ -2972,6 +2997,7 @@ function bindStyle() {
   });
 }
 function update() {
+  renderAlign();
   renderFilaments();
   renderRows();
   drawPreview();
