@@ -125,7 +125,9 @@ function buttonGeometry(i) {
   const outerRight = i === 1;
   const sx = outerRight ? 1 : -1;
   pts.push([-sx * w / 2, -h / 2], [-sx * w / 2, h / 2]);
-  for (let k = 0; k <= 8; k++) { const a = Math.PI / 2 * (k / 8); pts.push([sx * (w / 2 - r + r * Math.cos(a)), h / 2 - r + r * Math.sin(a)]); }
+  // top outer corner: from the top edge round to the outer edge
+  for (let k = 8; k >= 0; k--) { const a = Math.PI / 2 * (k / 8); pts.push([sx * (w / 2 - r + r * Math.cos(a)), h / 2 - r + r * Math.sin(a)]); }
+  // bottom outer corner
   for (let k = 0; k <= 8; k++) { const a = -Math.PI / 2 * (k / 8); pts.push([sx * (w / 2 - r + r * Math.cos(a)), -h / 2 + r + r * Math.sin(a)]); }
   return { w, h, outline: pts, real: false };
 }
