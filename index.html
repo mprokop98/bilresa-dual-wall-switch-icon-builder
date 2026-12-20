@@ -106,10 +106,14 @@ details.adv>summary{cursor:pointer;font-weight:600;font-size:13px}
 .segbtns button{font:inherit;font-size:12px;padding:3px 9px;border:1px solid var(--line);background:var(--panel);border-radius:7px;color:var(--mut)}
 .segbtns button.on{border-color:var(--acc);background:var(--acc2);color:var(--acc);font-weight:600}
 .viewsw button{padding:3px 10px}
+  .codehead{display:flex;align-items:center;gap:8px}
+  .capsl{max-width:260px}
+  .codeblock{margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
+  .codeblock:first-child{border-top:none}
+  .codename{display:block;font-size:12px;font-weight:600;color:var(--mut);margin-bottom:5px}
   .coderow{display:flex;gap:8px;align-items:center}
-  #codeText{flex:1;font:inherit;font-size:13px;letter-spacing:.04em;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
-  .codegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 12px;margin-top:4px}
-  #codeInfo{margin-top:6px}
+  .coderow input{flex:1;min-width:0;font:inherit;font-size:13px;letter-spacing:.04em;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+  .codegrid{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:4px}
   .chk{display:flex;gap:7px;align-items:center;margin-top:12px;font-size:12.5px;cursor:pointer}
 .hint{margin:3px 0 0;font-size:11.5px;color:var(--mut)}
 
@@ -158,19 +162,15 @@ details.help a{color:var(--acc)}
     </section>
 
     <section class="card side span2" id="codecard">
-      <h3>Matter pairing code <span>two-colour inlay on the base plate</span></h3>
-      <div class="coderow">
-        <input id="codeText" placeholder="1234-567-8901 (a space starts a new line)" spellcheck="false" autocomplete="off">
-        <button class="chip" id="codeFil"></button>
-        <div class="segbtns"><button data-side="front">Front</button><button data-side="back">Back</button></div>
-        <button class="ghost" id="findspot" title="Move the code to the largest flat area">Find spot</button>
-      </div>
-      <div class="codegrid">
-        <div class="sl"><b>Text height</b><span data-labelout="cap"></span><input type="range" data-label="cap" min="1.5" max="8" step="0.1"></div>
-        <div class="sl"><b>Position &larr;&rarr;</b><span data-labelout="x"></span><input type="range" data-label="x" min="-36" max="36" step="0.5"></div>
-        <div class="sl"><b>Position &uarr;&darr;</b><span data-labelout="y"></span><input type="range" data-label="y" min="-36" max="36" step="0.5"></div>
-      </div>
-      <p class="hint" id="codeInfo"></p>
+      <h3>Matter pairing codes
+        <span class="codehead">
+          one per IKEA module
+          <button class="chip" id="codeFil"></button>
+          <span class="segbtns"><button data-side="front">Front</button><button data-side="back">Back</button></span>
+        </span>
+      </h3>
+      <div class="sl capsl"><b>Text height</b><span id="capOut"></span><input type="range" id="capSlider" min="1.5" max="8" step="0.1"></div>
+      <div id="codelist"></div>
     </section>
 
     <details class="card adv">

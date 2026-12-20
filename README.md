@@ -37,8 +37,9 @@ own browser.
   button outline read from your file
 - **Icons scale to the zone** automatically, so a layout carried over from the
   dual switch still fits a half-height zone
-- **The Matter pairing code** as a two-colour inlay in the base plate, front or
-  back, with a height map of the part to show where there is a flat area for it
+- **The Matter pairing codes** as two-colour inlays in the base plate, front or
+  back, with a height map of the part to show where there is a flat area for
+  them — one code per IKEA module, so the four-button base takes two
 - **SVG export** per button, if you would rather emboss manually
 
 ## Using it
@@ -79,7 +80,7 @@ Everything it needs is derived from the uploaded file rather than hard-coded:
   conversion) or the same part turned 180° (the four-button one), which decides
   how the layout is mapped into each piece
 
-The pairing code is a new modifier part on the base plate. The part is
+Each pairing code is a new modifier part on the base plate. The part is
 rasterised into a height grid so the builder knows how high the surface is under
 the label, whether it is all one level, and where the largest flat area is.
 
