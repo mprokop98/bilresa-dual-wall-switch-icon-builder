@@ -80,7 +80,15 @@ Everything it needs is derived from the uploaded file rather than hard-coded:
   conversion) or the same part turned 180° (the four-button one), which decides
   how the layout is mapped into each piece
 
-Each pairing code is a new modifier part on the base plate. The part is
+Each pairing code is a new modifier part on the base plate.
+
+The source model carries a height range modifier (0–0.4 mm at 0.2 mm layers,
+one wall) on some objects but not on others. Bambu Studio reads that as
+different variable layer heights and then refuses to build a prime tower, so
+a multi-colour plate cannot hold the base and the buttons at once. The
+builder copies the range the file already uses onto every object, which
+keeps the fine first layers under the icon inlay and lets the whole set
+print on one plate. The part is
 rasterised into a height grid so the builder knows how high the surface is under
 the label, whether it is all one level, and where the largest flat area is.
 
