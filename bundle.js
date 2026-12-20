@@ -2742,8 +2742,15 @@ function iconRings(ref) {
     if (d) rings = flattenPath(d, 0.02);
   }
   const r = rings && rings.length ? { rings } : null;
-  ringCache.set(key, r);
+  if (r || ref.svg || MDI || mdiFailed) ringCache.set(key, r);
   return r;
+}
+function missingIcons() {
+  const out = [];
+  for (const z of state.zones || [])
+    for (const row of z.rows || [])
+      if (row.icon && !row.icon.svg && !iconPath(row.icon)) out.push(row.icon.n);
+  return out;
 }
 function rowLabel(row) {
   if (row.icon) return iconLabel(row.icon);
@@ -2786,6 +2793,7 @@ async function loadMdi(btn) {
     ]);
     MDI = {};
     for (const k of Object.keys(mod)) if (k.startsWith("mdi") && typeof mod[k] === "string") MDI[k] = mod[k];
+    for (const [k, v] of [...ringCache]) if (!v) ringCache.delete(k);
     return true;
   } catch (e) {
     mdiFailed = true;
@@ -3013,6 +3021,8 @@ function drawPreview() {
       break;
     }
   }
+  const miss = missingIcons();
+  if (miss.length) msgs.push(mdiFailed ? `\u26A0 ${miss.length} icon${miss.length > 1 ? "s" : ""} could not be loaded - the full icon library is unreachable.` : `\u2026 loading ${miss.length} icon${miss.length > 1 ? "s" : ""}`);
   const w = [.../* @__PURE__ */ new Set([...sides[0].warnings, ...sides[1].warnings])];
   msgs.push(...w.map((t) => "\u26A0 " + t));
   const box = $("#previewMsg");
@@ -3772,6 +3782,9 @@ function init() {
   };
   window.addEventListener("resize", drawPreview);
   update();
+  if (!MDI && missingIcons().length) loadMdi().then((ok) => {
+    if (ok) update();
+  });
   getDownloads().then((dl) => {
     if (dl) $("#ziphint").style.display = "block";
   });
