@@ -144,3 +144,11 @@ model itself are listed in [THIRD-PARTY.md](THIRD-PARTY.md) — in short: this
 repository contains no part of the model, you bring your own copy.
 
 Not affiliated with IKEA, Bambu Lab, MakerWorld or the designer of the model.
+
+### A note on the triple press
+
+The marker for a triple press is there because the icon layout may need it,
+but the BILRESA dual button reports only a single press, a double press and
+a long press over Zigbee and over Matter, so a third press never reaches
+Home Assistant. The builder says so as soon as the marker is used. The
+scroll wheel model is a different device and does report more.

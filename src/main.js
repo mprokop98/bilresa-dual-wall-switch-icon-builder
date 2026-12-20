@@ -390,6 +390,10 @@ function drawPreview() {
   if (miss.length) msgs.push(mdiFailed
     ? `\u26a0 ${miss.length} icon${miss.length > 1 ? 's' : ''} could not be loaded - the full icon library is unreachable.`
     : `\u2026 loading ${miss.length} icon${miss.length > 1 ? 's' : ''}`);
+  // The dual button reports single, double and long press and nothing else,
+  // so a third press never reaches a hub over Zigbee or Matter.
+  if ((state.zones || []).some(z => (z.rows || []).some(r => r.marker === 'tap3')))
+    msgs.push('\u26a0 Triple press: the BILRESA dual button only reports single, double and long press over Zigbee and Matter, so a third press never arrives in Home Assistant.');
   const w = [...new Set([...sides[0].warnings, ...sides[1].warnings])];
   msgs.push(...w.map(t => '⚠ ' + t));
   const box = $('#previewMsg');
@@ -492,7 +496,7 @@ function renderRows() {
       if (!row.icon) nm.classList.add('ph');
       info.appendChild(nm);
       const sel = el('select', 'marker');
-      [['none', 'no marker'], ['tap1', 'single press  ·'], ['tap2', 'double press  · ·'], ['tap3', 'triple press  · · ·'], ['hold', 'long press  —']]
+      [['none', 'no marker'], ['tap1', 'single press  ·'], ['tap2', 'double press  · ·'], ['tap3', 'triple press  · · ·  (not over Zigbee/Matter)'], ['hold', 'long press  —']]
         .forEach(([v, t]) => { const o = el('option', null, t); o.value = v; if (row.marker === v) o.selected = true; sel.appendChild(o); });
       sel.onchange = () => { row.marker = sel.value; update(); };
       const ctrls = el('div', 'ctrls');
