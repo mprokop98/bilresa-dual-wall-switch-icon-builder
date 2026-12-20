@@ -43,7 +43,7 @@ header.bar .tag{font-size:12.5px;color:var(--mut);white-space:nowrap;overflow:hi
 <header class="bar">
   <h1>BILRESA Icon Builder</h1>
   <span class="tag">several icons per button &mdash; one per gesture, each in its own colour
-    <span class="build" title="Version of this page - say this when reporting a problem">build 2026-12-20 11:57 UTC</span></span>
+    <span class="build" title="Version of this page - say this when reporting a problem">build 2026-12-20 12:01 UTC</span></span>
   <div id="drop">
     <span style="font-size:17px">&#128230;</span>
     <div style="min-width:0">
@@ -1793,30 +1793,15 @@ ${meshXml(p.verts, p.tris)}
   }
   out["3D/3dmodel.model"] = strToU8(main);
   out["Metadata/model_settings.config"] = strToU8(settings);
-  evenLayerRanges(out, settings);
+  dropLayerRanges(out);
   if (colors && colors.length) writeFilaments(out, colors);
   return zipSync(out, { level: 6 });
 }
-function evenLayerRanges(out, settings) {
+function dropLayerRanges(out) {
   const path = "Metadata/layer_config_ranges.xml";
   if (!out[path]) return;
-  const xml = strFromU8(out[path]);
-  const have = /* @__PURE__ */ new Map();
-  for (const m of xml.matchAll(/<object id="(\d+)"\s*>([\s\S]*?)<\/object>/g))
-    have.set(m[1], m[2].replace(/^\s*\n|\s+$/g, ""));
-  if (!have.size) return;
-  const ids = [...settings.matchAll(/<object id="(\d+)"/g)].map((m) => m[1]);
-  if (!ids.length) return;
-  const tally = /* @__PURE__ */ new Map();
-  for (const id of ids) {
-    const b = have.get(id);
-    if (b) tally.set(b, (tally.get(b) || 0) + 1);
-  }
-  if (!tally.size) return;
-  const block = [...tally].sort((a, b) => b[1] - a[1])[0][0];
-  if (ids.every((id) => have.get(id) === block)) return;
-  const body = ids.map((id) => ' <object id="' + id + '">\n' + block + "\n </object>").join("\n");
-  out[path] = strToU8('<?xml version="1.0" encoding="utf-8"?>\n<objects>\n' + body + "\n</objects>\n");
+  if (!/<range\b/.test(strFromU8(out[path]))) return;
+  out[path] = strToU8('<?xml version="1.0" encoding="utf-8"?>\n<objects/>\n');
 }
 
 // app/lib/earcut.js

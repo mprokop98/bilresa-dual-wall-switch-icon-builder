@@ -83,12 +83,14 @@ Everything it needs is derived from the uploaded file rather than hard-coded:
 Each pairing code is a new modifier part on the base plate.
 
 The source model carries a height range modifier (0–0.4 mm at 0.2 mm layers,
-one wall) on some objects but not on others. Bambu Studio reads that as
-different variable layer heights and then refuses to build a prime tower, so
-a multi-colour plate cannot hold the base and the buttons at once. The
-builder copies the range the file already uses onto every object, which
-keeps the fine first layers under the icon inlay and lets the whole set
-print on one plate. The part is
+one wall) on some of its objects. A single object with such a range makes
+the slicer compare the layer series of every object on the plate, and it
+refuses the prime tower a multi-colour plate needs as soon as two of them
+differ — which they do whenever the print profile's layer height is not the
+0.2 mm the range asks for. The builder therefore takes the ranges out, so
+the whole set prints on one plate. At 0.2 mm they changed nothing but the
+wall count of the first 0.4 mm; a height range can always be added back per
+object in the slicer. The part is
 rasterised into a height grid so the builder knows how high the surface is under
 the label, whether it is all one level, and where the largest flat area is.
 
