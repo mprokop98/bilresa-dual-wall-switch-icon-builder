@@ -9,10 +9,15 @@ and keep their own licences. Full texts are in `licenses/`.
 | [earcut](https://github.com/mapbox/earcut) 2.2.4 (`lib/earcut.js`) | polygon triangulation | ISC, © Mapbox |
 | [fflate](https://github.com/101arrowz/fflate) 0.8.2 (`lib/fflate.js`) | reading and writing the 3MF zip container | MIT, © Arjun Barrett |
 | [Material Design Icons](https://pictogrammers.com/library/mdi/) 7.4.47 | icon artwork | Apache 2.0, Pictogrammers |
+| [Liberation Sans Bold](https://github.com/liberationfonts) (`lib/font-data.js`) | glyph outlines for the pairing code | SIL OFL 1.1, Red Hat / Google |
 
 `src/icons-data.js` holds a curated subset of Material Design Icons so the tool
 works offline. The full set is fetched from jsDelivr on demand and is never
 redistributed by this repository.
+
+`lib/font-data.js` holds the outlines of digits, capitals and a few punctuation
+marks taken from Liberation Sans Bold, normalised to a 1000-unit em. No font
+file is redistributed.
 
 `src/palette.js` lists the colour names and hex codes of the Bambu Lab PLA Basic
 range, as published by Bambu Lab. Colour names and hex values are factual

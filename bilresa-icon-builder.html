@@ -60,6 +60,9 @@ section.pane{display:flex;flex-direction:column;padding:10px;min-height:0}
 
 aside.config{min-height:0;overflow:auto;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:min-content;gap:10px;align-content:start;align-items:start;padding-right:2px}
 .span2{grid-column:1/-1}
+#zonepanels{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+#zonepanels.four{grid-template-columns:1fr 1fr}
+.zonecard h3 .zt{font-weight:600}
 .side{padding:10px 12px}
 .side h3{font-size:13px;margin-bottom:7px;display:flex;justify-content:space-between;gap:8px}
 .side h3 span{font-weight:400;color:var(--mut);font-size:11.5px;white-space:nowrap}
@@ -102,7 +105,12 @@ details.adv>summary{cursor:pointer;font-weight:600;font-size:13px}
 .segbtns{display:flex;gap:4px}
 .segbtns button{font:inherit;font-size:12px;padding:3px 9px;border:1px solid var(--line);background:var(--panel);border-radius:7px;color:var(--mut)}
 .segbtns button.on{border-color:var(--acc);background:var(--acc2);color:var(--acc);font-weight:600}
-.chk{display:flex;gap:7px;align-items:center;margin-top:12px;font-size:12.5px;cursor:pointer}
+.viewsw button{padding:3px 10px}
+  .coderow{display:flex;gap:8px;align-items:center}
+  #codeText{flex:1;font:inherit;font-size:13px;letter-spacing:.04em;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+  .codegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 12px;margin-top:4px}
+  #codeInfo{margin-top:6px}
+  .chk{display:flex;gap:7px;align-items:center;margin-top:12px;font-size:12.5px;cursor:pointer}
 .hint{margin:3px 0 0;font-size:11.5px;color:var(--mut)}
 
 #actions{padding:9px 12px;display:flex;gap:9px;align-items:center;flex-wrap:wrap}
@@ -132,26 +140,36 @@ details.help a{color:var(--acc)}
   <section class="card pane">
     <div class="canvaswrap"><canvas id="preview"></canvas></div>
     <div class="prow">
+      <div class="segbtns viewsw"><button data-view="face">Front</button><button data-view="base">Base plate</button></div>
       <button class="ghost" id="swap">Swap sides</button>
-      <span class="mut">to-scale preview in the filament colours</span>
+      <span class="mut">to scale</span>
     </div>
     <div id="previewMsg"></div>
   </section>
 
   <aside class="config">
-    <section class="card side">
-      <h3>Left button <span>top = first</span></h3>
-      <div id="rows0"></div>
-    </section>
-    <section class="card side">
-      <h3>Right button <span>top = first</span></h3>
-      <div id="rows1"></div>
-    </section>
+    <div id="zonepanels" class="span2"></div>
 
     <section class="card side">
       <h3>Filaments <span>click a colour</span></h3>
       <div id="filaments"></div>
       <label class="fsel">Markers <select id="markerFil"></select></label>
+    </section>
+
+    <section class="card side span2" id="codecard">
+      <h3>Matter pairing code <span>two-colour inlay on the base plate</span></h3>
+      <div class="coderow">
+        <input id="codeText" placeholder="1234-567-8901 (a space starts a new line)" spellcheck="false" autocomplete="off">
+        <button class="chip" id="codeFil"></button>
+        <div class="segbtns"><button data-side="front">Front</button><button data-side="back">Back</button></div>
+        <button class="ghost" id="findspot" title="Move the code to the largest flat area">Find spot</button>
+      </div>
+      <div class="codegrid">
+        <div class="sl"><b>Text height</b><span data-labelout="cap"></span><input type="range" data-label="cap" min="1.5" max="8" step="0.1"></div>
+        <div class="sl"><b>Position &larr;&rarr;</b><span data-labelout="x"></span><input type="range" data-label="x" min="-36" max="36" step="0.5"></div>
+        <div class="sl"><b>Position &uarr;&darr;</b><span data-labelout="y"></span><input type="range" data-label="y" min="-36" max="36" step="0.5"></div>
+      </div>
+      <p class="hint" id="codeInfo"></p>
     </section>
 
     <details class="card adv">
@@ -166,6 +184,7 @@ details.help a{color:var(--acc)}
       <div class="sl"><b>Marker size</b><span data-out="markerSize"></span><input type="range" data-style="markerSize" min="0.8" max="2.4" step="0.1"></div>
       <div class="sl"><b>Marker &harr; icon gap</b><span data-out="markerGap"></span><input type="range" data-style="markerGap" min="0.5" max="6" step="0.1"></div>
       <div class="sl"><b>Inlay depth</b><span data-out="depth"></span><input type="range" data-style="depth" min="0.2" max="1" step="0.1"></div>
+      <label class="chk"><input type="checkbox" id="autofit"> Scale icons down to fit the zone</label>
       <label class="chk"><input type="checkbox" id="invert"> Swap button assignment</label>
       <p class="hint">Only needed if the rounded corners in the preview face inwards instead of outwards.</p>
     </details>
@@ -1325,19 +1344,17 @@ function analyze(files) {
     const oid = (/objectid="(\d+)"/.exec(it[0]) || [, ""])[1];
     buildXf[oid] = parseXf((/transform="([^"]*)"/.exec(it[0]) || [, ""])[1]);
   }
-  const buttons = [];
+  const raw = [];
   for (const om of settings.matchAll(/<object id="(\d+)">([\s\S]*?)<\/object>/g)) {
     const objId = om[1], body = om[2];
-    const parts = [...body.matchAll(/<part id="(\d+)" subtype="(\w+)">([\s\S]*?)<\/part>/g)].map((p) => ({ id: p[1], subtype: p[2], body: p[3], raw: p[0] }));
-    const mod = parts.find((p) => p.subtype === "modifier_part");
+    const parts = [...body.matchAll(/<part id="(\d+)" subtype="(\w+)">([\s\S]*?)<\/part>/g)].map((p) => ({ id: p[1], subtype: p[2] }));
+    const mods = parts.filter((p) => p.subtype === "modifier_part");
     const base = parts.find((p) => p.subtype === "normal_part");
-    if (!mod || !base) continue;
+    if (!mods.length || !base) continue;
     const comps = objComponents[objId] || [];
     const baseComp = comps.find((c) => c.objectid === base.id);
-    const modComp = comps.find((c) => c.objectid === mod.id);
-    if (!baseComp || !modComp) continue;
-    const subXml = strFromU8(files[baseComp.path]);
-    const bm = readMesh(subXml, base.id);
+    if (!baseComp) continue;
+    const bm = readMesh(strFromU8(files[baseComp.path]), base.id);
     if (!bm) continue;
     const bv = [];
     for (let i2 = 0; i2 < bm.verts.length; i2 += 3) {
@@ -1354,17 +1371,25 @@ function analyze(files) {
       z1 = Math.max(z1, bv[i2 + 2]);
     }
     const topZ = z1, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    const mmRaw = readMesh(strFromU8(files[modComp.path]), mod.id);
-    let downSign = 1;
-    if (mmRaw && mmRaw.verts.length) {
-      let iy0 = Infinity, iy1 = -Infinity;
-      for (let i2 = 0; i2 < mmRaw.verts.length; i2 += 3) {
-        const p = applyXf(modComp.xf, [mmRaw.verts[i2], mmRaw.verts[i2 + 1], mmRaw.verts[i2 + 2]]);
-        iy0 = Math.min(iy0, p[1]);
-        iy1 = Math.max(iy1, p[1]);
+    const zones = [];
+    for (const mod of mods) {
+      const modComp = comps.find((c) => c.objectid === mod.id);
+      if (!modComp) continue;
+      const mm = readMesh(strFromU8(files[modComp.path]), mod.id);
+      let objCY = cy;
+      if (mm && mm.verts.length) {
+        let a = Infinity, b = -Infinity;
+        for (let i2 = 0; i2 < mm.verts.length; i2 += 3) {
+          const p = applyXf(modComp.xf, [mm.verts[i2], mm.verts[i2 + 1], mm.verts[i2 + 2]]);
+          a = Math.min(a, p[1]);
+          b = Math.max(b, p[1]);
+        }
+        objCY = (a + b) / 2;
       }
-      downSign = (iy0 + iy1) / 2 - cy >= 0 ? 1 : -1;
+      zones.push({ modPartId: mod.id, subPath: modComp.path, modXf: modComp.xf, objCY });
     }
+    if (!zones.length) continue;
+    const downSign = zones.length === 1 ? zones[0].objCY - cy >= 0 ? 1 : -1 : 1;
     const outline = topOutline(bv, bm.tris, topZ) || [];
     const span = (sel) => {
       let a = Infinity, b = -Infinity;
@@ -1374,39 +1399,178 @@ function analyze(files) {
       }
       return b - a;
     };
-    const spanMin = span((x2) => Math.abs(x2 - x0) < 0.05);
-    const spanMax = span((x2) => Math.abs(x2 - x1) < 0.05);
-    const outerSign = spanMax < spanMin ? 1 : -1;
+    const outerSign = span((x2) => Math.abs(x2 - x1) < 0.05) < span((x2) => Math.abs(x2 - x0) < 0.05) ? 1 : -1;
     const hand = Math.sign(detXf(buildXf[objId] || { m: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] }) * detXf(baseComp.xf)) || 1;
-    const isLeft = hand * outerSign * downSign > 0;
-    buttons.push({
+    raw.push({
       objId,
       basePartId: base.id,
-      modPartId: mod.id,
-      subPath: modComp.path,
-      modXf: modComp.xf,
+      basePath: baseComp.path,
       topZ,
       cx,
       cy,
-      outerSign,
-      downSign,
-      isLeft,
       width: x1 - x0,
       height: y1 - y0,
-      // outline in wall coordinates (origin = face centre, +x right, +y up)
-      outline: outline.map(([x2, y]) => [
-        (isLeft ? -outerSign : outerSign) * (x2 - cx),
-        -downSign * (y - cy)
-      ])
+      outerSign,
+      downSign,
+      hand,
+      outline,
+      zones
     });
   }
-  buttons.sort((a, b) => a.isLeft === b.isLeft ? 0 : a.isLeft ? -1 : 1);
-  return buttons;
+  if (!raw.length) return [];
+  const mirrored = raw.length < 2 || raw.some((b) => b.hand !== raw[0].hand);
+  raw.forEach((b, i2) => {
+    b.isLeft = mirrored ? b.hand * b.outerSign * b.downSign > 0 : i2 === 0;
+    b.flipY = !mirrored && !b.isLeft;
+  });
+  raw.sort((a, b) => a.isLeft === b.isLeft ? 0 : a.isLeft ? -1 : 1);
+  for (const b of raw) {
+    b.sx = (b.isLeft ? -1 : 1) * b.outerSign;
+    b.sy = (b.flipY ? 1 : -1) * b.downSign;
+    b.outline = b.outline.map(([x2, y]) => [b.sx * (x2 - b.cx), b.sy * (y - b.cy)]);
+    const n = b.zones.length, bandH = b.height / n;
+    b.zones.forEach((z) => {
+      z.wallCY = b.sy * (z.objCY - b.cy);
+    });
+    b.zones.sort((p, q) => q.wallCY - p.wallCY);
+    b.zones.forEach((z, i2) => {
+      z.index = i2;
+      z.bandH = bandH;
+      z.bandCY = b.height / 2 - (i2 + 0.5) * bandH;
+      z.button = b;
+    });
+  }
+  return raw;
 }
 function wallToObject(btn) {
-  const sx = btn.isLeft ? -btn.outerSign : btn.outerSign;
-  const sy = -btn.downSign;
-  return (wx, wy) => [sx * wx + btn.cx, sy * wy + btn.cy];
+  return (wx, wy) => [btn.sx * wx + btn.cx, btn.sy * wy + btn.cy];
+}
+function findBases(files) {
+  const settings = strFromU8(files["Metadata/model_settings.config"]);
+  const main = strFromU8(files["3D/3dmodel.model"]);
+  const out = [];
+  for (const om of settings.matchAll(/<object id="(\d+)">([\s\S]*?)<\/object>/g)) {
+    const objId = om[1], body = om[2];
+    if (/subtype="modifier_part"/.test(body)) continue;
+    const part = /<part id="(\d+)" subtype="normal_part">([\s\S]*?)<\/part>/.exec(body);
+    if (!part) continue;
+    const nameM = /<metadata key="name" value="([^"]*)"/.exec(part[2]) || /<metadata key="name" value="([^"]*)"/.exec(body);
+    const name = nameM ? nameM[1] : "";
+    if (!/base/i.test(name)) continue;
+    const objBlk = new RegExp('<object[^>]*\\sid="' + objId + '"[^>]*>[\\s\\S]*?</object>').exec(main);
+    if (!objBlk) continue;
+    const comp = [...objBlk[0].matchAll(/<component\b[^>]*>/g)].map((c) => ({
+      raw: c[0],
+      oid: (/objectid="(\d+)"/.exec(c[0]) || [, ""])[1],
+      path: (/p:path="([^"]*)"/.exec(c[0]) || [, ""])[1].replace(/^\//, ""),
+      xf: parseXf((/transform="([^"]*)"/.exec(c[0]) || [, ""])[1])
+    })).find((c) => c.oid === part[1]);
+    if (!comp) continue;
+    const mesh = readMesh(strFromU8(files[comp.path]), part[1]);
+    if (!mesh) continue;
+    const verts = new Float64Array(mesh.verts.length);
+    for (let i2 = 0; i2 < mesh.verts.length; i2 += 3) {
+      const p = applyXf(comp.xf, [mesh.verts[i2], mesh.verts[i2 + 1], mesh.verts[i2 + 2]]);
+      verts[i2] = p[0];
+      verts[i2 + 1] = p[1];
+      verts[i2 + 2] = p[2];
+    }
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let i2 = 0; i2 < verts.length; i2 += 3) {
+      x0 = Math.min(x0, verts[i2]);
+      x1 = Math.max(x1, verts[i2]);
+      y0 = Math.min(y0, verts[i2 + 1]);
+      y1 = Math.max(y1, verts[i2 + 1]);
+      z0 = Math.min(z0, verts[i2 + 2]);
+      z1 = Math.max(z1, verts[i2 + 2]);
+    }
+    out.push({
+      objId,
+      partId: part[1],
+      subPath: comp.path,
+      name,
+      verts,
+      tris: mesh.tris,
+      x0,
+      x1,
+      y0,
+      y1,
+      z0,
+      z1
+    });
+  }
+  return out;
+}
+function buildHeightMap(base, cell = 0.5, side = "front") {
+  const wantTop = side !== "back";
+  const x0 = base.x0, y0 = base.y0;
+  const nx = Math.max(1, Math.ceil((base.x1 - x0) / cell));
+  const ny = Math.max(1, Math.ceil((base.y1 - y0) / cell));
+  const z = new Float32Array(nx * ny).fill(NaN);
+  const V = base.verts, T = base.tris;
+  for (let i2 = 0; i2 < T.length; i2 += 3) {
+    const a = T[i2] * 3, b = T[i2 + 1] * 3, c = T[i2 + 2] * 3;
+    const ax = V[a], ay = V[a + 1], az = V[a + 2];
+    const bx = V[b], by = V[b + 1], bz = V[b + 2];
+    const cx = V[c], cy = V[c + 1], cz = V[c + 2];
+    const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (Math.abs(d) < 1e-9) continue;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / cell));
+    const i1 = Math.min(nx - 1, Math.ceil((Math.max(ax, bx, cx) - x0) / cell));
+    const j0 = Math.max(0, Math.floor((Math.min(ay, by, cy) - y0) / cell));
+    const j1 = Math.min(ny - 1, Math.ceil((Math.max(ay, by, cy) - y0) / cell));
+    for (let j = j0; j <= j1; j++) {
+      const py = y0 + (j + 0.5) * cell;
+      for (let ii = i0; ii <= i1; ii++) {
+        const px = x0 + (ii + 0.5) * cell;
+        const u = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / d;
+        if (u < -1e-6) continue;
+        const v = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / d;
+        if (v < -1e-6) continue;
+        const w = 1 - u - v;
+        if (w < -1e-6) continue;
+        const zz = u * az + v * bz + w * cz;
+        const k = j * nx + ii;
+        if (wantTop ? !(z[k] >= zz) : !(z[k] <= zz)) z[k] = zz;
+      }
+    }
+  }
+  return { nx, ny, cell, x0, y0, z };
+}
+function areaUnder(hm, cx, cy, w, h) {
+  const i0 = Math.max(0, Math.floor((cx - w / 2 - hm.x0) / hm.cell));
+  const i1 = Math.min(hm.nx - 1, Math.ceil((cx + w / 2 - hm.x0) / hm.cell));
+  const j0 = Math.max(0, Math.floor((cy - h / 2 - hm.y0) / hm.cell));
+  const j1 = Math.min(hm.ny - 1, Math.ceil((cy + h / 2 - hm.y0) / hm.cell));
+  const bucket = /* @__PURE__ */ new Map();
+  let total = 0;
+  for (let j = j0; j <= j1; j++) for (let i2 = i0; i2 <= i1; i2++) {
+    total++;
+    const v = hm.z[j * hm.nx + i2];
+    if (Number.isNaN(v)) continue;
+    const key = Math.round(v * 20) / 20;
+    bucket.set(key, (bucket.get(key) || 0) + 1);
+  }
+  if (!total) return { z: null, cover: 0 };
+  let bestK = null, bestN = 0;
+  for (const [k, n] of bucket) if (n > bestN) {
+    bestN = n;
+    bestK = k;
+  }
+  return { z: bestK, cover: total ? bestN / total : 0 };
+}
+function findSpot(hm, w, h, side = "front") {
+  const step = Math.max(1, hm.cell * 2);
+  let best = null;
+  for (let cy = hm.y0 + h / 2 + 2; cy <= hm.y0 + hm.ny * hm.cell - h / 2 - 2; cy += step) {
+    for (let cx = hm.x0 + w / 2 + 2; cx <= hm.x0 + hm.nx * hm.cell - w / 2 - 2; cx += step) {
+      const a = areaUnder(hm, cx, cy, w + 1.2, h + 1.2);
+      if (a.cover < 0.995 || a.z === null) continue;
+      const score = (side === "back" ? -a.z : a.z) * 10 - Math.abs(cx) * 0.05 - Math.abs(cy) * 0.02;
+      if (!best || score > best.score) best = { x: cx, y: cy, z: a.z, score };
+    }
+  }
+  return best;
 }
 var SETTINGS = "Metadata/project_settings.config";
 var NOT_PER_FILAMENT = /^(machine_|extruder_|start_end_points$|default_filament_profile$)/;
@@ -1492,15 +1656,15 @@ function maxObjectId(files) {
   }
   return max2;
 }
-function patch(files, jobs, colors) {
+function patch(files, jobs, colors, labels) {
   const out = {};
   for (const k of Object.keys(files)) out[k] = files[k];
   let nextId = maxObjectId(out) + 1;
   let main = strFromU8(out["3D/3dmodel.model"]);
   let settings = strFromU8(out["Metadata/model_settings.config"]);
   for (const job of jobs) {
-    const b = job.button;
-    const inv = invXf(b.modXf);
+    const z = job.zone, b = z.button;
+    const inv = invXf(z.modXf);
     const flip = inv ? detXf(inv) < 0 : false;
     const parts = job.parts.filter((p) => p.tris.length).map((p) => {
       const v = new Array(p.verts.length);
@@ -1521,26 +1685,26 @@ function patch(files, jobs, colors) {
       }
       return { filament: p.filament, verts: v, tris: t };
     });
-    let sub = strFromU8(out[b.subPath]);
+    let sub = strFromU8(out[z.subPath]);
     const objRe = new RegExp('(<object id="' + b.objId + '">[\\s\\S]*?</object>)');
-    const partRe = new RegExp('<part id="' + b.modPartId + '" subtype="modifier_part">[\\s\\S]*?</part>');
+    const partRe = new RegExp('<part id="' + z.modPartId + '" subtype="modifier_part">[\\s\\S]*?</part>');
     const partTpl = (partRe.exec(settings) || [])[0];
-    const compRe = new RegExp('<component\\b[^>]*objectid="' + b.modPartId + '"[^>]*/>');
+    const compRe = new RegExp('<component\\b[^>]*objectid="' + z.modPartId + '"[^>]*/>');
     const compTpl = (compRe.exec(main) || [])[0];
     if (!partTpl || !compTpl) throw new Error("Button " + b.objId + ": icon placeholder not found.");
-    const makePart = (id, p, i2) => partTpl.replace(/<part id="\d+"/, `<part id="${id}"`).replace(/\s*<BambuStudioShape\b[\s\S]*?\/>\s*/g, "\n      ").replace(/(<metadata key="name" value=")[^"]*(")/, `$1Icons ${i2 + 1} (Filament ${p.filament})$2`).replace(/(<metadata key="extruder" value=")\d+(")/, `$1${p.filament}$2`).replace(/(<mesh_stat face_count=")\d+(")/, `$1${p.tris.length / 3}$2`);
+    const makePart = (id, p, i2) => partTpl.replace(/<part id="\d+"/, `<part id="${id}"`).replace(/\s*<BambuStudioShape\b[\s\S]*?\/>\s*/g, "\n      ").replace(/(<metadata key="name" value=")[^"]*(")/, `$1Icons z${z.index + 1}.${i2 + 1} (Filament ${p.filament})$2`).replace(/(<metadata key="extruder" value=")\d+(")/, `$1${p.filament}$2`).replace(/(<mesh_stat face_count=")\d+(")/, `$1${p.tris.length / 3}$2`);
     if (!parts.length) {
       main = main.replace(compRe, "");
       settings = settings.replace(partRe, "");
-      sub = sub.replace(new RegExp('<object[^>]*\\sid="' + b.modPartId + '"[\\s\\S]*?</object>\\s*'), "");
-      out[b.subPath] = strToU8(sub);
+      sub = sub.replace(new RegExp('<object[^>]*\\sid="' + z.modPartId + '"[\\s\\S]*?</object>\\s*'), "");
+      out[z.subPath] = strToU8(sub);
       continue;
     }
     const first = parts[0];
-    const meshRe = new RegExp('(<object[^>]*\\sid="' + b.modPartId + '"[^>]*>)[\\s\\S]*?(</object>)');
-    if (!meshRe.test(sub)) throw new Error("Icon object " + b.modPartId + " missing in " + b.subPath);
+    const meshRe = new RegExp('(<object[^>]*\\sid="' + z.modPartId + '"[^>]*>)[\\s\\S]*?(</object>)');
+    if (!meshRe.test(sub)) throw new Error("Icon object " + z.modPartId + " missing in " + z.subPath);
     sub = sub.replace(meshRe, (_, open, close) => open + "\n" + meshXml(first.verts, first.tris) + "\n  " + close);
-    settings = settings.replace(objRe, (blk) => blk.replace(partRe, makePart(b.modPartId, first, 0)));
+    settings = settings.replace(objRe, (blk) => blk.replace(partRe, makePart(z.modPartId, first, 0)));
     const extraObjs = [], extraComps = [], extraParts = [];
     for (let i2 = 1; i2 < parts.length; i2++) {
       const id = nextId++;
@@ -1554,11 +1718,38 @@ ${meshXml(parts[i2].verts, parts[i2].tris)}
       sub = sub.replace("</resources>", extraObjs.join("\n") + "\n </resources>");
       main = main.replace(compTpl, compTpl + "\n    " + extraComps.join("\n    "));
       settings = settings.replace(objRe, (blk) => blk.replace(
-        new RegExp('(<part id="' + b.modPartId + '" subtype="modifier_part">[\\s\\S]*?</part>)'),
+        new RegExp('(<part id="' + z.modPartId + '" subtype="modifier_part">[\\s\\S]*?</part>)'),
         (_, keep) => keep + "\n    " + extraParts.join("\n    ")
       ));
     }
-    out[b.subPath] = strToU8(sub);
+    out[z.subPath] = strToU8(sub);
+  }
+  for (const lab of labels || []) {
+    const base = lab.base;
+    const parts = (lab.parts || []).filter((p) => p.tris.length);
+    if (!parts.length) continue;
+    const objBlkRe = new RegExp('(<object[^>]*\\sid="' + base.objId + '"[^>]*>[\\s\\S]*?)(</components>)');
+    if (!objBlkRe.test(main)) continue;
+    const anyComp = /<component\b[^>]*\/>/.exec(
+      (new RegExp('<object[^>]*\\sid="' + base.objId + '"[^>]*>[\\s\\S]*?</object>').exec(main) || [""])[0]
+    );
+    const tplPart = /<part id="\d+" subtype="modifier_part">[\s\S]*?<\/part>/.exec(settings);
+    if (!anyComp || !tplPart) continue;
+    let sub = strFromU8(out[base.subPath]);
+    const newObjs = [], newComps = [], newParts = [];
+    parts.forEach((p, i2) => {
+      const id = nextId++;
+      newObjs.push(`  <object id="${id}" p:UUID="${uuid()}" type="model">
+${meshXml(p.verts, p.tris)}
+  </object>`);
+      newComps.push(anyComp[0].replace(/objectid="\d+"/, `objectid="${id}"`).replace(/p:UUID="[^"]*"/, `p:UUID="${uuid()}"`).replace(/transform="[^"]*"/, 'transform="1 0 0 0 1 0 0 0 1 0 0 0"'));
+      newParts.push(tplPart[0].replace(/<part id="\d+"/, `<part id="${id}"`).replace(/\s*<BambuStudioShape\b[\s\S]*?\/>\s*/g, "\n      ").replace(/(<metadata key="name" value=")[^"]*(")/, `$1${lab.name || "Label"}${parts.length > 1 ? " " + (i2 + 1) : ""}$2`).replace(/(<metadata key="matrix" value=")[^"]*(")/, "$11 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1$2").replace(/(<metadata key="extruder" value=")\d+(")/, `$1${p.filament}$2`).replace(/(<mesh_stat face_count=")\d+(")/, `$1${p.tris.length / 3}$2`));
+    });
+    sub = sub.replace("</resources>", newObjs.join("\n") + "\n </resources>");
+    out[base.subPath] = strToU8(sub);
+    main = main.replace(objBlkRe, (_, head, close) => head + "    " + newComps.join("\n    ") + "\n   " + close);
+    const objRe = new RegExp('(<object id="' + base.objId + '">[\\s\\S]*?)(</object>)');
+    settings = settings.replace(objRe, (_, head, close) => head + "  " + newParts.join("\n    ") + "\n  " + close);
   }
   out["3D/3dmodel.model"] = strToU8(main);
   out["Metadata/model_settings.config"] = strToU8(settings);
@@ -2519,24 +2710,36 @@ function composeButton(spec) {
   const warnings = [];
   if (!rows.length || !rows.some((r) => r.icon || r.marker && r.marker !== "none"))
     return { groups, warnings };
-  const mW = Math.max(0, ...rows.map((r) => markerWidth(r.marker, markerSize)));
-  const colW = mW > 0 ? mW + markerGap + iconSize : iconSize;
-  const mCenter = outerSide * (colW / 2 - mW / 2);
-  const iCenter = -outerSide * (colW / 2 - iconSize / 2);
   const n = rows.length;
-  const totalH = (n - 1) * rowGap;
-  const half = iconSize / 2;
+  let iconS = iconSize, gapS = rowGap, markS = markerSize, gapM = markerGap;
+  if (spec.autofit !== false) {
+    const room = faceH - 2 * edge;
+    const needed = (n - 1) * rowGap + iconSize;
+    if (needed > room && needed > 0) {
+      const k = Math.max(0.3, room / needed);
+      iconS *= k;
+      gapS *= k;
+      markS *= k;
+      gapM *= k;
+    }
+  }
+  const mW = Math.max(0, ...rows.map((r) => markerWidth(r.marker, markS)));
+  const colW = mW > 0 ? mW + gapM + iconS : iconS;
+  const mCenter = outerSide * (colW / 2 - mW / 2);
+  const iCenter = -outerSide * (colW / 2 - iconS / 2);
+  const totalH = (n - 1) * gapS;
+  const half = iconS / 2;
   let baseY = 0;
   if (align === "bottom") baseY = -(faceH / 2 - edge) + totalH / 2 + half;
   else if (align === "top") baseY = faceH / 2 - edge - totalH / 2 - half;
-  const originY = baseY + offsetY;
+  const originY = baseY + offsetY + (spec.zoneCY || 0);
   rows.forEach((row, i2) => {
     const y = originY + totalH / 2 - i2 * rowGap;
     const fil = row.filament || 2;
     if (row.icon && row.icon.rings && row.icon.rings.length) {
       const bb = ringsBBox(row.icon.rings);
       if (bb && bb.w > 0 && bb.h > 0) {
-        const s = iconSize / Math.max(bb.w, bb.h);
+        const s = iconS / Math.max(bb.w, bb.h);
         const flipped = row.icon.rings.map((r) => {
           const o = new Array(r.length);
           for (let k = 0; k < r.length; k += 2) {
@@ -2557,7 +2760,7 @@ function composeButton(spec) {
       }
     }
     if (row.marker && row.marker !== "none") {
-      const mr = markerRings(row.marker, markerSize).map((r) => {
+      const mr = markerRings(row.marker, markS).map((r) => {
         const o = new Array(r.length);
         for (let k = 0; k < r.length; k += 2) {
           o[k] = r[k] + mCenter + offsetX;
@@ -2625,15 +2828,81 @@ var PALETTE = [
   ["Black", "#000000"]
 ];
 
+// app/lib/font-data.js
+var FONT = { "upm": 1e3, "cap": 688, "glyphs": { "0": { "d": "M515.1 344.2Q515.1 169.9 455.3 80.1Q395.5 -9.8 275.9 -9.8Q39.6 -9.8 39.6 344.2Q39.6 467.8 65.4 545.9Q91.3 624 143.1 661.1Q194.8 698.2 279.8 698.2Q401.9 698.2 458.5 609.9Q515.1 521.5 515.1 344.2ZM377.4 344.2Q377.4 439.5 368.2 492.2Q358.9 544.9 338.4 567.9Q317.9 590.8 278.8 590.8Q237.3 590.8 216.1 567.6Q194.8 544.4 185.8 491.9Q176.8 439.5 176.8 344.2Q176.8 250 186.3 197Q195.8 144 216.6 121.1Q237.3 98.1 276.9 98.1Q315.9 98.1 337.2 122.3Q358.4 146.5 367.9 199.7Q377.4 252.9 377.4 344.2Z", "w": 556.2 }, "1": { "d": "M63 0V102.1H233.4V571.3L68.4 468.3V576.2L240.7 688H370.6V102.1H528.3V0Z", "w": 556.2 }, "2": { "d": "M34.7 0V95.2Q61.5 154.3 111.1 210.4Q160.6 266.6 235.8 327.6Q308.1 386.2 337.2 424.3Q366.2 462.4 366.2 499Q366.2 588.9 275.9 588.9Q231.9 588.9 208.7 565.2Q185.5 541.5 178.7 494.1L40.5 502Q52.2 597.7 112.1 647.9Q171.9 698.2 274.9 698.2Q386.2 698.2 445.8 647.5Q505.4 596.7 505.4 504.9Q505.4 456.5 486.3 417.5Q467.3 378.4 437.5 345.5Q407.7 312.5 371.3 283.7Q335 254.9 300.8 227.5Q266.6 200.2 238.5 172.4Q210.4 144.5 196.8 112.8H516.1V0Z", "w": 556.2 }, "3": { "d": "M520 190.9Q520 94.2 456.5 41.5Q393.1 -11.2 275.9 -11.2Q165 -11.2 99.6 39.8Q34.2 90.8 22.9 187L162.6 199.2Q175.8 100.1 275.4 100.1Q324.7 100.1 352.1 124.5Q379.4 148.9 379.4 199.2Q379.4 245.1 346.2 269.5Q313 293.9 247.6 293.9H199.7V404.8H244.6Q303.7 404.8 333.5 429Q363.3 453.1 363.3 498Q363.3 540.5 339.6 564.7Q315.9 588.9 270.5 588.9Q228 588.9 201.9 565.4Q175.8 542 171.9 499L34.7 508.8Q45.4 597.7 108.4 647.9Q171.4 698.2 272.9 698.2Q380.9 698.2 441.7 649.7Q502.4 601.1 502.4 515.1Q502.4 450.7 464.6 409.2Q426.8 367.7 355.5 354V352.1Q434.6 342.8 477.3 300Q520 257.3 520 190.9Z", "w": 556.2 }, "4": { "d": "M459 140.1V0H328.1V140.1H15.1V243.2L305.7 688H459V242.2H550.8V140.1ZM328.1 467.3Q328.1 493.7 329.8 524.4Q331.5 555.2 332.5 564Q319.8 536.6 286.6 484.9L127 242.2H328.1Z", "w": 556.2 }, "5": { "d": "M528.3 229Q528.3 119.6 460.2 54.9Q392.1 -9.8 273.4 -9.8Q169.9 -9.8 107.7 36.9Q45.4 83.5 30.8 171.9L168 183.1Q178.7 139.2 206.1 119.1Q233.4 99.1 274.9 99.1Q326.2 99.1 356.7 131.8Q387.2 164.6 387.2 226.1Q387.2 280.3 358.4 312.7Q329.6 345.2 277.8 345.2Q220.7 345.2 184.6 300.8H50.8L74.7 688H488.3V585.9H199.2L188 412.1Q237.8 456.1 312.5 456.1Q410.6 456.1 469.5 395Q528.3 334 528.3 229Z", "w": 556.2 }, "6": { "d": "M520 225.1Q520 115.2 458.5 52.7Q397 -9.8 288.6 -9.8Q167 -9.8 101.8 75.4Q36.6 160.6 36.6 328.1Q36.6 512.2 102.8 605.2Q168.9 698.2 292 698.2Q379.4 698.2 429.9 659.7Q480.5 621.1 501.5 540L372.1 522Q353.5 589.8 289.1 589.8Q233.9 589.8 202.4 534.7Q170.9 479.5 170.9 367.2Q192.9 403.8 231.9 423.3Q271 442.9 320.3 442.9Q412.6 442.9 466.3 384.3Q520 325.7 520 225.1ZM382.3 221.2Q382.3 279.8 355.2 310.8Q328.1 341.8 280.8 341.8Q235.4 341.8 208 312.7Q180.7 283.7 180.7 235.8Q180.7 175.8 209.2 136.5Q237.8 97.2 284.2 97.2Q330.6 97.2 356.4 130.1Q382.3 163.1 382.3 221.2Z", "w": 556.2 }, "7": { "d": "M512.2 579.1Q465.8 505.9 424.6 437Q383.3 368.2 352.5 298.6Q321.8 229 304 155.5Q286.1 82 286.1 0H143.1Q143.1 85.9 165.5 166.3Q188 246.6 230.5 329.8Q272.9 413.1 384.8 575.2H43V688H512.2Z", "w": 556.2 }, "8": { "d": "M525.4 193.8Q525.4 97.2 461.4 43.7Q397.5 -9.8 278.8 -9.8Q161.1 -9.8 96.4 43.5Q31.7 96.7 31.7 192.9Q31.7 258.8 69.8 304Q107.9 349.1 171.9 359.9V361.8Q116.2 374 82 417Q47.9 460 47.9 516.1Q47.9 600.6 107.7 649.4Q167.5 698.2 276.9 698.2Q388.7 698.2 448.5 650.6Q508.3 603 508.3 515.1Q508.3 459 474.4 416.5Q440.4 374 383.3 362.8V360.8Q449.7 350.1 487.5 306.4Q525.4 262.7 525.4 193.8ZM367.2 507.8Q367.2 556.6 344.7 579.3Q322.3 602.1 276.9 602.1Q188 602.1 188 507.8Q188 409.2 277.8 409.2Q322.8 409.2 345 432.1Q367.2 455.1 367.2 507.8ZM383.3 205.1Q383.3 313 275.9 313Q226.1 313 199.5 284.7Q172.9 256.3 172.9 203.1Q172.9 142.6 199.2 114.7Q225.6 86.9 279.8 86.9Q333 86.9 358.2 114.7Q383.3 142.6 383.3 205.1Z", "w": 556.2 }, "9": { "d": "M519 355Q519 171.9 452.1 81.1Q385.3 -9.8 262.2 -9.8Q171.4 -9.8 119.9 29.1Q68.4 67.9 46.9 151.9L175.8 169.9Q194.8 98.1 263.7 98.1Q321.3 98.1 352.3 153.3Q383.3 208.5 384.3 316.9Q365.7 280.3 323.5 259.5Q281.2 238.8 232.4 238.8Q141.6 238.8 88.1 300.5Q34.7 362.3 34.7 467.8Q34.7 576.2 97.4 637.2Q160.2 698.2 274.9 698.2Q398.4 698.2 458.7 612.5Q519 526.9 519 355ZM374 451.2Q374 515.1 345.9 553Q317.9 590.8 271.5 590.8Q226.1 590.8 200 557.9Q173.8 524.9 173.8 466.8Q173.8 409.7 199.7 375.2Q225.6 340.8 272 340.8Q315.9 340.8 345 370.8Q374 400.9 374 451.2Z", "w": 556.2 }, "A": { "d": "M553.2 0 492.2 175.8H230L168.9 0H24.9L275.9 688H445.8L695.8 0ZM360.8 582 357.9 571.3Q353 553.7 346.2 531.2Q339.4 508.8 262.2 284.2H460L392.1 481.9L371.1 548.3Z", "w": 722.2 }, "B": { "d": "M676.8 196.3Q676.8 102.5 606.4 51.3Q536.1 0 411.1 0H66.9V688H381.8Q507.8 688 572.5 644.3Q637.2 600.6 637.2 515.1Q637.2 456.5 604.7 416.3Q572.3 376 505.9 361.8Q589.4 352.1 633.1 309.3Q676.8 266.6 676.8 196.3ZM492.2 495.6Q492.2 542 462.6 561.5Q433.1 581.1 375 581.1H210.9V410.6H376Q437 410.6 464.6 431.9Q492.2 453.1 492.2 495.6ZM532.2 207.5Q532.2 304.2 393.6 304.2H210.9V106.9H398.9Q468.3 106.9 500.2 132.1Q532.2 157.2 532.2 207.5Z", "w": 722.2 }, "C": { "d": "M388.2 103.5Q518.6 103.5 569.3 234.4L694.8 187Q654.3 87.4 575.9 38.8Q497.6 -9.8 388.2 -9.8Q222.2 -9.8 131.6 84.2Q41 178.2 41 347.2Q41 516.6 128.4 607.4Q215.8 698.2 381.8 698.2Q502.9 698.2 579.1 649.7Q655.3 601.1 686 506.8L559.1 472.2Q543 523.9 495.8 554.4Q448.7 585 384.8 585Q287.1 585 236.6 524.4Q186 463.9 186 347.2Q186 228.5 238 166Q290 103.5 388.2 103.5Z", "w": 722.2 }, "D": { "d": "M680.2 349.1Q680.2 242.7 638.4 163.3Q596.7 84 520.3 42Q443.8 0 345.2 0H66.9V688H315.9Q489.7 688 585 600.3Q680.2 512.7 680.2 349.1ZM535.2 349.1Q535.2 460 477.5 518.3Q419.9 576.7 313 576.7H210.9V111.3H333Q425.8 111.3 480.5 175.3Q535.2 239.3 535.2 349.1Z", "w": 722.2 }, "E": { "d": "M66.9 0V688H607.9V576.7H210.9V403.8H578.1V292.5H210.9V111.3H627.9V0Z", "w": 667 }, "F": { "d": "M210.9 576.7V363.8H563V252.4H210.9V0H66.9V688H574.2V576.7Z", "w": 610.8 }, "G": { "d": "M393.6 103Q449.7 103 502.4 119.4Q555.2 135.7 584 161.1V256.3H416V362.8H715.8V109.9Q661.1 53.7 573.5 22Q485.8 -9.8 389.6 -9.8Q221.7 -9.8 131.3 83.3Q41 176.3 41 347.2Q41 517.1 131.8 607.7Q222.7 698.2 393.1 698.2Q635.3 698.2 701.2 519L568.4 479Q546.9 531.2 501 558.1Q455.1 585 393.1 585Q291.5 585 238.8 523.4Q186 461.9 186 347.2Q186 230.5 240.5 166.7Q294.9 103 393.6 103Z", "w": 777.8 }, "H": { "d": "M510.7 0V294.9H210.9V0H66.9V688H210.9V414.1H510.7V688H654.8V0Z", "w": 722.2 }, "I": { "d": "M66.9 0V688H210.9V0Z", "w": 277.8 }, "J": { "d": "M255.9 -9.8Q148.9 -9.8 91.6 36.6Q34.2 83 15.1 186.5L158.2 207.5Q167 154.3 190.9 128.7Q214.8 103 256.8 103Q299.8 103 322 131.8Q344.2 160.6 344.2 214.4V575.2H207V688H487.8V217.8Q487.8 110.4 426.8 50.3Q365.7 -9.8 255.9 -9.8Z", "w": 556.2 }, "K": { "d": "M543 0 295.9 315.9 210.9 251V0H66.9V688H210.9V376L521 688H689L395 397L712.9 0Z", "w": 722.2 }, "L": { "d": "M66.9 0V688H210.9V111.3H580.1V0Z", "w": 610.8 }, "M": { "d": "M638.2 0V417Q638.2 431.2 638.4 445.3Q638.7 459.5 643.1 566.9Q608.4 435.5 591.8 383.8L467.8 0H365.2L241.2 383.8L189 566.9Q194.8 453.6 194.8 417V0H66.9V688H259.8L382.8 303.2L393.6 266.1L417 173.8L447.8 284.2L574.2 688H766.1V0Z", "w": 833 }, "N": { "d": "M485.8 0 186 529.8Q194.8 452.6 194.8 405.8V0H66.9V688H231.4L535.6 153.8Q526.9 227.5 526.9 288.1V688H654.8V0Z", "w": 722.2 }, "O": { "d": "M735.8 347.2Q735.8 239.7 693.4 158.2Q650.9 76.7 571.8 33.4Q492.7 -9.8 387.2 -9.8Q225.1 -9.8 133.1 85.7Q41 181.2 41 347.2Q41 512.7 132.8 605.5Q224.6 698.2 388.2 698.2Q551.8 698.2 643.8 604.5Q735.8 510.7 735.8 347.2ZM588.9 347.2Q588.9 458.5 536.1 521.7Q483.4 585 388.2 585Q291.5 585 238.8 522.2Q186 459.5 186 347.2Q186 233.9 240 168.7Q293.9 103.5 387.2 103.5Q483.9 103.5 536.4 167Q588.9 230.5 588.9 347.2Z", "w": 777.8 }, "P": { "d": "M632.8 470.2Q632.8 403.8 602.5 351.6Q572.3 299.3 515.9 270.8Q459.5 242.2 381.8 242.2H210.9V0H66.9V688H376Q499.5 688 566.2 631.1Q632.8 574.2 632.8 470.2ZM487.8 467.8Q487.8 576.2 359.9 576.2H210.9V353H363.8Q423.3 353 455.6 382.6Q487.8 412.1 487.8 467.8Z", "w": 667 }, "Q": { "d": "M735.8 347.2Q735.8 209.5 668.2 117.9Q600.6 26.4 480 2Q496.6 -46.4 526.6 -67.9Q556.6 -89.4 610.8 -89.4Q639.6 -89.4 668.9 -84.5L668 -183.1Q606.4 -196.8 549.8 -196.8Q470.2 -196.8 418 -152.3Q365.7 -107.9 334 -4.9Q194.8 8.3 117.9 101.3Q41 194.3 41 347.2Q41 512.7 132.8 605.5Q224.6 698.2 388.2 698.2Q551.8 698.2 643.8 604.5Q735.8 510.7 735.8 347.2ZM588.9 347.2Q588.9 458.5 536.1 521.7Q483.4 585 388.2 585Q291.5 585 238.8 522.2Q186 459.5 186 347.2Q186 233.9 239.7 168.5Q293.5 103 387.2 103Q483.9 103 536.4 166.5Q588.9 230 588.9 347.2Z", "w": 777.8 }, "R": { "d": "M539.6 0 379.9 261.2H210.9V0H66.9V688H410.6Q533.7 688 600.6 635Q667.5 582 667.5 482.9Q667.5 410.6 626.5 358.2Q585.4 305.7 515.6 289.1L701.7 0ZM522.5 477.1Q522.5 576.2 395.5 576.2H210.9V373H399.4Q460 373 491.2 400.4Q522.5 427.7 522.5 477.1Z", "w": 722.2 }, "S": { "d": "M627.9 198.2Q627.9 97.2 553 43.7Q478 -9.8 333 -9.8Q200.7 -9.8 125.5 37.1Q50.3 84 28.8 179.2L168 202.1Q182.1 147.5 223.1 122.8Q264.2 98.1 336.9 98.1Q487.8 98.1 487.8 189.9Q487.8 219.2 470.5 238.3Q453.1 257.3 421.6 270Q390.1 282.7 300.8 300.8Q223.6 318.8 193.4 329.8Q163.1 340.8 138.7 355.7Q114.3 370.6 97.2 391.6Q80.1 412.6 70.6 440.9Q61 469.2 61 505.9Q61 599.1 131.1 648.7Q201.2 698.2 335 698.2Q462.9 698.2 527.1 658.2Q591.3 618.2 609.9 525.9L470.2 506.8Q459.5 551.3 426.5 573.7Q393.6 596.2 332 596.2Q201.2 596.2 201.2 514.2Q201.2 487.3 215.1 470.2Q229 453.1 256.3 441.2Q283.7 429.2 367.2 411.1Q466.3 390.1 509 372.3Q551.8 354.5 576.7 330.8Q601.6 307.1 614.7 274.2Q627.9 241.2 627.9 198.2Z", "w": 667 }, "T": { "d": "M377.4 576.7V0H233.4V576.7H11.2V688H600.1V576.7Z", "w": 610.8 }, "U": { "d": "M353 -9.8Q210.9 -9.8 135.5 59.6Q60.1 128.9 60.1 257.8V688H204.1V269Q204.1 187.5 242.9 145.3Q281.7 103 356.9 103Q434.1 103 475.6 147.2Q517.1 191.4 517.1 273.9V688H661.1V265.1Q661.1 134.3 580.3 62.3Q499.5 -9.8 353 -9.8Z", "w": 722.2 }, "V": { "d": "M407.2 0H261.2L6.8 688H157.2L298.8 246.1Q312 203.1 335 116.2L345.2 158.2L370.1 246.1L511.2 688H660.2Z", "w": 667 }, "W": { "d": "M765.1 0H594.2L501 397.9Q483.9 468.3 472.2 544.9Q460.4 481 453.1 447.5Q445.8 414.1 349.1 0H178.2L1 688H147L246.6 243.7L269 136.2Q282.7 204.1 295.7 265.9Q308.6 327.6 393.1 688H554.2L641.1 321.8Q651.4 280.8 675.8 136.2L688 192.9L713.9 305.2L796.9 688H942.9Z", "w": 943.8 }, "X": { "d": "M506.8 0 334 273.9 161.1 0H8.8L247.1 361.8L28.8 688H181.2L334 444.8L486.8 688H638.2L429.2 361.8L658.2 0Z", "w": 667 }, "Y": { "d": "M405.8 282.2V0H262.2V282.2L17.1 688H168L333 397L500 688H650.9Z", "w": 667 }, "Z": { "d": "M582 0H29.8V102.1L401.9 575.2H66.9V688H562V587.9L189.9 112.8H582Z", "w": 610.8 }, "-": { "d": "M39.1 199.7V318.8H293V199.7Z", "w": 333 }, ".": { "d": "M67.9 0V148.9H209V0Z", "w": 277.8 }, " ": { "d": "", "w": 277.8 }, ":": { "d": "M96.2 367.2V504.9H236.8V367.2ZM96.2 0V137.2H236.8V0Z", "w": 333 }, "/": { "d": "M9.8 -20 151.9 724.6H268.1L128.4 -20Z", "w": 277.8 }, "#": { "d": "M443.8 420.9 410.2 258.8H515.1V186H395L355 0H278.8L317.9 186H168L128.9 0H54.2L92.8 186H17.1V258.8H108.9L143.1 420.9H42V493.2H158.2L199.2 681.2H273.9L233.9 493.2H383.8L424.8 681.2H501L460 493.2H540V420.9ZM219.2 420.9 184.1 258.8H335L369.1 420.9Z", "w": 556.2 } } };
+
+// app/lib/text.js
+var cache = /* @__PURE__ */ new Map();
+function glyphRings(ch) {
+  if (cache.has(ch)) return cache.get(ch);
+  const g = FONT.glyphs[ch];
+  const r = g && g.d ? flattenPath(g.d, 25) : [];
+  cache.set(ch, r);
+  return r;
+}
+function textWidth(str, tracking = 0) {
+  let w = 0;
+  for (const ch of str) {
+    const g = FONT.glyphs[ch] || FONT.glyphs[" "];
+    if (g) w += g.w + tracking;
+  }
+  return w - (str.length ? tracking : 0);
+}
+function textRings(str, capMM, tracking = 40) {
+  const s = capMM / FONT.cap;
+  const lines = String(str).split(/\s+/).filter(Boolean);
+  if (!lines.length) return { rings: [], polys: [], w: 0, h: 0 };
+  const lineGap = capMM * 1.42;
+  const rings = [];
+  const spans = [];
+  lines.forEach((line, li) => {
+    const wEm = textWidth(line, tracking);
+    let x2 = -wEm / 2;
+    const y = -li * (lineGap / s) + (lines.length - 1) * (lineGap / s) / 2;
+    for (const ch of line) {
+      const g = FONT.glyphs[ch];
+      if (!g) continue;
+      const start = rings.length;
+      for (const r of glyphRings(ch)) {
+        const o = new Array(r.length);
+        for (let i2 = 0; i2 < r.length; i2 += 2) {
+          o[i2] = (r[i2] + x2) * s;
+          o[i2 + 1] = (r[i2 + 1] + y) * s;
+        }
+        rings.push(o);
+      }
+      if (rings.length > start) spans.push([start, rings.length]);
+      x2 += g.w + tracking;
+    }
+  });
+  if (!rings.length) return { rings: [], polys: [], w: 0, h: 0 };
+  const bb = ringsBBox(rings);
+  const blockH = (lines.length - 1) * lineGap + capMM;
+  const dx = -(bb.x0 + bb.w / 2), dy = -(bb.y0 + bb.h / 2);
+  for (const r of rings) for (let i2 = 0; i2 < r.length; i2 += 2) {
+    r[i2] += dx;
+    r[i2 + 1] += dy;
+  }
+  const polys = [];
+  for (const [a, b] of spans) polys.push(...groupRings(rings.slice(a, b)));
+  const bb2 = ringsBBox(rings);
+  return { rings, polys, w: bb2.w, h: Math.max(bb2.h, blockH) };
+}
+var SUPPORTED = Object.keys(FONT.glyphs).join("");
+
 // app/src/main.js
 var NOMINAL = { w: 42.5, h: 85.2, r: 4 };
 var MDI_URL = "https://cdn.jsdelivr.net/npm/@mdi/js@7.4.47/mdi.js";
 var defaults = () => ({
   style: { iconSize: 11, rowGap: 15, offsetY: 0, offsetX: 0, markerSize: 1.3, markerGap: 2.2, depth: 0.4 },
   align: "bottom",
+  autofit: true,
+  view: "face",
+  label: { text: "", cap: 3, x: 0, y: 0, filament: 2, depth: 0.4, side: "front" },
   filaments: ["#FFFFFF", "#A4AAAC"],
   markerFilament: 0,
-  sides: [
+  zonesPerButton: 1,
+  zones: [
     { rows: [
       { icon: { n: "mdiLightbulbOn" }, marker: "tap1", filament: 2 },
       { icon: { n: "mdiBrightness6" }, marker: "tap2", filament: 2 },
@@ -2647,6 +2916,20 @@ var defaults = () => ({
   ],
   swap: false
 });
+var newZone = (i2) => ({ rows: [{ icon: null, marker: "none", filament: 2 }] });
+function fitZones(perButton) {
+  const was = Math.max(1, state.zonesPerButton || 1);
+  if (perButton === was) return;
+  const old = state.zones;
+  const out = [];
+  for (let col = 0; col < 2; col++)
+    for (let i2 = 0; i2 < perButton; i2++) {
+      const prev = i2 < was ? old[col * was + i2] : null;
+      out.push(prev || newZone(out.length));
+    }
+  state.zones = out;
+  state.zonesPerButton = perButton;
+}
 var state = defaults();
 var project = null;
 var MDI = null;
@@ -2673,7 +2956,7 @@ function save() {
 function restore() {
   try {
     const s = JSON.parse(localStorage.getItem("bilresa-v2") || "null");
-    if (s && s.sides && s.sides.length === 2) {
+    if (s && (s.zones || s.sides)) {
       state = Object.assign(defaults(), s);
       state.style = Object.assign(defaults().style, s.style || {});
       if (!Array.isArray(state.filaments) || state.filaments.length < 2) state.filaments = defaults().filaments;
@@ -2681,7 +2964,13 @@ function restore() {
         state.align = "bottom";
         state.style.offsetY = 0;
       }
-      state.sides.forEach((sd) => sd.rows.forEach((r) => {
+      if (!s.zones && s.sides) {
+        state.zones = s.sides;
+        state.zonesPerButton = 1;
+      }
+      if (!state.zonesPerButton) state.zonesPerButton = Math.max(1, state.zones.length / 2);
+      state.label = Object.assign(defaults().label, s.label || {});
+      state.zones.forEach((z) => (z.rows || (z.rows = [])).forEach((r) => {
         if (!r.filament) r.filament = 2;
       }));
     }
@@ -2754,17 +3043,12 @@ async function loadMdi(btn) {
     return false;
   }
 }
-function sideIndexToButton(i2) {
-  return state.swap ? 1 - i2 : i2;
+function buttonOrder() {
+  return state.swap ? [1, 0] : [0, 1];
 }
-function buttonGeometry(i2) {
-  if (project && project.buttons[sideIndexToButton(i2)]) {
-    const b = project.buttons[sideIndexToButton(i2)];
-    return { w: b.width, h: b.height, outline: b.outline, real: true };
-  }
+function nominalOutline(rightColumn) {
   const { w, h, r } = NOMINAL, pts = [];
-  const outerRight = i2 === 1;
-  const sx = outerRight ? 1 : -1;
+  const sx = rightColumn ? 1 : -1;
   pts.push([-sx * w / 2, -h / 2], [-sx * w / 2, h / 2]);
   for (let k = 8; k >= 0; k--) {
     const a = Math.PI / 2 * (k / 8);
@@ -2774,21 +3058,104 @@ function buttonGeometry(i2) {
     const a = -Math.PI / 2 * (k / 8);
     pts.push([sx * (w / 2 - r + r * Math.cos(a)), -h / 2 + r + r * Math.sin(a)]);
   }
-  return { w, h, outline: pts, real: false };
+  return pts;
 }
-function composeSide(i2) {
-  const g = buttonGeometry(i2);
-  const rows = state.sides[i2].rows.map((r) => ({ icon: iconRings(r.icon), marker: r.marker, filament: r.filament || 2 }));
+function zoneList() {
+  const out = [];
+  const perCol = Math.max(1, state.zonesPerButton);
+  for (let col = 0; col < 2; col++) {
+    const b = project ? project.buttons[buttonOrder()[col]] : null;
+    const w = b ? b.width : NOMINAL.w, h = b ? b.height : NOMINAL.h;
+    const outline = b ? b.outline : nominalOutline(col === 1);
+    const n = b ? b.zones.length : perCol;
+    for (let i2 = 0; i2 < n; i2++) {
+      const z = b ? b.zones[i2] : null;
+      out.push({
+        col,
+        index: i2,
+        zonesInCol: n,
+        zone: z,
+        button: b,
+        w,
+        h,
+        outline,
+        bandH: z ? z.bandH : h / n,
+        bandCY: z ? z.bandCY : h / 2 - (i2 + 0.5) * (h / n),
+        outerSide: col === 0 ? -1 : 1
+      });
+    }
+  }
+  return out;
+}
+function zoneTitle(g, total) {
+  const side = g.col === 0 ? "Left" : "Right";
+  if (g.zonesInCol < 2) return side + " button";
+  return side + " \xB7 " + (g.index === 0 ? "top" : g.index === g.zonesInCol - 1 ? "bottom" : "middle " + g.index);
+}
+function composeZone(g, i2) {
+  const cfg = state.zones[i2] || { rows: [] };
+  const rows = cfg.rows.map((r) => ({ icon: iconRings(r.icon), marker: r.marker, filament: r.filament || 2 }));
   const res = composeButton({
     rows,
     ...state.style,
     markerFilament: state.markerFilament,
     align: state.align,
-    faceH: g.h,
-    outerSide: i2 === 0 ? -1 : 1
+    autofit: state.autofit !== false,
+    faceH: g.bandH,
+    zoneCY: g.bandCY,
+    outerSide: g.outerSide
   });
-  const oob = checkBounds(res.groups, g.w, g.h, 2);
-  return { ...res, geom: g, oob };
+  return { ...res, geom: g };
+}
+var hmCache = /* @__PURE__ */ new WeakMap();
+function heightMapFor(base, side) {
+  side = side || state.label.side || "front";
+  let per = hmCache.get(base);
+  if (!per) {
+    per = {};
+    hmCache.set(base, per);
+  }
+  if (!per[side]) per[side] = buildHeightMap(base, 0.5, side);
+  return per[side];
+}
+function autoPlace() {
+  const base = project && project.bases && project.bases[0];
+  const lab = base ? labelOn(base) : null;
+  if (!base || !lab) return false;
+  const hm = heightMapFor(base);
+  const spot = findSpot(hm, lab.w, lab.h, state.label.side);
+  if (!spot) return false;
+  const snap = (v) => Math.round(v * 2) / 2;
+  const ok = (x2, y) => areaUnder(hm, x2, y, lab.w + 1.2, lab.h + 1.2).cover > 0.995;
+  state.label.x = ok(snap(spot.x), snap(spot.y)) ? snap(spot.x) : spot.x;
+  state.label.y = ok(state.label.x, snap(spot.y)) ? snap(spot.y) : spot.y;
+  return true;
+}
+function labelOn(base) {
+  const L = state.label;
+  const txt = (L.text || "").toUpperCase();
+  if (!txt.trim()) return null;
+  const t = textRings(txt, L.cap);
+  if (!t.rings.length) return null;
+  const mir = L.side === "back" ? -1 : 1;
+  const place = (r) => {
+    const o = new Array(r.length);
+    for (let i2 = 0; i2 < r.length; i2 += 2) {
+      o[i2] = mir * r[i2] + L.x;
+      o[i2 + 1] = r[i2 + 1] + L.y;
+    }
+    return o;
+  };
+  const rings = t.rings.map(place);
+  const polys = t.polys.map((p) => ({ outer: place(p.outer), holes: p.holes.map(place) }));
+  let z = null, cover = 1;
+  const hm = base ? heightMapFor(base) : null;
+  if (hm) {
+    const a = areaUnder(hm, L.x, L.y, t.w + 1.2, t.h + 1.2);
+    z = a.z;
+    cover = a.cover;
+  }
+  return { rings, polys, w: t.w, h: t.h, z, cover };
 }
 function drawPreview() {
   const cv = $("#preview"), ctx = cv.getContext("2d");
@@ -2800,8 +3167,13 @@ function drawPreview() {
   cv.height = Math.round(cssH * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
-  const sides = [composeSide(0), composeSide(1)];
-  const BW = sides[0].geom.w, BH = sides[0].geom.h, SEAM = 1.2;
+  if (state.view === "base") {
+    drawBasePreview(ctx, cssW, cssH);
+    return;
+  }
+  const gs = zoneList();
+  const sides = gs.map(composeZone);
+  const BW = gs[0].w, BH = gs[0].h, SEAM = 1.2;
   const totalW = BW * 2 + SEAM, totalH = BH;
   const pad = 18;
   const s = Math.min((cssW - 2 * pad) / (totalW + 6), (cssH - 2 * pad) / (totalH + 6));
@@ -2820,12 +3192,13 @@ function drawPreview() {
   ctx.shadowColor = "rgba(0,0,0,.22)";
   ctx.shadowBlur = 16 * s / 6;
   ctx.shadowOffsetY = 5 * s / 6;
-  sides.forEach((side, i2) => {
-    const cxMM = i2 === 0 ? -(BW + SEAM) / 2 : (BW + SEAM) / 2;
+  for (let col = 0; col < 2; col++) {
+    const g = gs.find((z) => z.col === col) || gs[0];
+    const cxMM = col === 0 ? -(BW + SEAM) / 2 : (BW + SEAM) / 2;
     const X = (x2) => ox + (cxMM + x2) * s;
     const Y = (y) => oy - y * s;
     ctx.beginPath();
-    side.geom.outline.forEach(([px, py], k) => k ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
+    g.outline.forEach(([px, py], k) => k ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
     ctx.closePath();
     ctx.fillStyle = faceFill;
     ctx.fill();
@@ -2833,6 +3206,24 @@ function drawPreview() {
     ctx.strokeStyle = faceEdge;
     ctx.lineWidth = 1;
     ctx.stroke();
+    if (g.zonesInCol > 1) {
+      ctx.strokeStyle = faceEdge;
+      ctx.lineWidth = 1;
+      for (let k = 1; k < g.zonesInCol; k++) {
+        const yy = g.h / 2 - k * (g.h / g.zonesInCol);
+        ctx.beginPath();
+        ctx.moveTo(X(-g.w / 2), Y(yy));
+        ctx.lineTo(X(g.w / 2), Y(yy));
+        ctx.stroke();
+      }
+    }
+    ctx.shadowColor = "rgba(0,0,0,.22)";
+  }
+  sides.forEach((side) => {
+    const cxMM = side.geom.col === 0 ? -(BW + SEAM) / 2 : (BW + SEAM) / 2;
+    const X = (x2) => ox + (cxMM + x2) * s;
+    const Y = (y) => oy - y * s;
+    ctx.shadowColor = "transparent";
     for (const group of side.groups) {
       ctx.fillStyle = fil[(group.filament || 2) - 1] || "#808080";
       ctx.beginPath();
@@ -2842,22 +3233,104 @@ function drawPreview() {
       }
       ctx.fill("evenodd");
     }
-    ctx.shadowColor = "rgba(0,0,0,.22)";
   });
   ctx.restore();
   const msgs = [];
-  if (sides[0].oob || sides[1].oob) msgs.push("\u26A0 Part of the layout sits outside the button face.");
+  for (let col = 0; col < 2; col++) {
+    const all = sides.filter((x2) => x2.geom.col === col).flatMap((x2) => x2.groups);
+    const g = gs.find((z) => z.col === col);
+    if (g && checkBounds(all, g.w, g.h, 2)) {
+      msgs.push("\u26A0 Part of the layout sits outside the button face.");
+      break;
+    }
+  }
   const w = [.../* @__PURE__ */ new Set([...sides[0].warnings, ...sides[1].warnings])];
   msgs.push(...w.map((t) => "\u26A0 " + t));
   const box = $("#previewMsg");
   box.textContent = msgs.join("  ");
   box.style.display = msgs.length ? "block" : "none";
 }
+function drawBasePreview(ctx, cssW, cssH) {
+  const base = project && project.bases && project.bases[0];
+  const fil = state.filaments;
+  ctx.fillStyle = "#e6e4df";
+  ctx.fillRect(0, 0, cssW, cssH);
+  if (!base) {
+    ctx.fillStyle = "#8a8a8f";
+    ctx.font = "13px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Load a 3MF to see the base plate.", cssW / 2, cssH / 2);
+    ctx.textAlign = "start";
+    return;
+  }
+  const pad = 16;
+  const back = state.label.side === "back";
+  const bw = base.x1 - base.x0, bh = base.y1 - base.y0;
+  const s = Math.min((cssW - 2 * pad) / bw, (cssH - 2 * pad) / bh);
+  const mir = back ? -1 : 1;
+  const X = (x2) => cssW / 2 + mir * (x2 - (base.x0 + bw / 2)) * s;
+  const Y = (y) => cssH / 2 - (y - (base.y0 + bh / 2)) * s;
+  const V = base.verts, T = base.tris, zr = base.z1 - base.z0 || 1;
+  const order = [];
+  for (let i2 = 0; i2 < T.length; i2 += 3) {
+    const a = T[i2] * 3, b = T[i2 + 1] * 3, c = T[i2 + 2] * 3;
+    const nz = (V[b] - V[a]) * (V[c + 1] - V[a + 1]) - (V[b + 1] - V[a + 1]) * (V[c] - V[a]);
+    if (back ? nz >= 0 : nz <= 0) continue;
+    order.push([(V[a + 2] + V[b + 2] + V[c + 2]) / 3, a, b, c]);
+  }
+  order.sort((p, q) => back ? q[0] - p[0] : p[0] - q[0]);
+  for (const [z, a, b, c] of order) {
+    const u0 = (z - base.z0) / zr, u = back ? 1 - u0 : u0, g = Math.round(150 + 85 * u);
+    ctx.fillStyle = `rgb(${g},${g},${Math.min(255, g + 4)})`;
+    ctx.beginPath();
+    ctx.moveTo(X(V[a]), Y(V[a + 1]));
+    ctx.lineTo(X(V[b]), Y(V[b + 1]));
+    ctx.lineTo(X(V[c]), Y(V[c + 1]));
+    ctx.closePath();
+    ctx.fill();
+  }
+  const lab = labelOn(base);
+  if (lab) {
+    ctx.fillStyle = fil[(state.label.filament || 2) - 1] || "#111";
+    ctx.beginPath();
+    for (const r of lab.rings) {
+      for (let k = 0; k < r.length; k += 2) k ? ctx.lineTo(X(r[k]), Y(r[k + 1])) : ctx.moveTo(X(r[k]), Y(r[k + 1]));
+      ctx.closePath();
+    }
+    ctx.fill("evenodd");
+    if (lumOf(fil[(state.label.filament || 2) - 1] || "#111") > 0.5) {
+      ctx.strokeStyle = "rgba(0,0,0,.45)";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+    ctx.strokeStyle = lab.cover > 0.95 ? "rgba(31,111,79,.75)" : "rgba(192,57,43,.8)";
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1;
+    const ax = X(state.label.x - lab.w / 2 - 0.6), bx = X(state.label.x + lab.w / 2 + 0.6);
+    ctx.strokeRect(Math.min(ax, bx), Y(state.label.y + lab.h / 2 + 0.6), Math.abs(bx - ax), (lab.h + 1.2) * s);
+    ctx.setLineDash([]);
+  }
+  const box = $("#previewMsg");
+  const msgs = [];
+  if (lab && lab.cover < 0.95) msgs.push("\u26A0 The label does not sit on one flat area \u2014 move it or make it smaller.");
+  if (state.label.cap < 2.4 && (state.label.text || "").trim()) msgs.push("\u26A0 Below about 2.4 mm the strokes get thinner than one extrusion.");
+  if (project.bases.length > 1) msgs.push("The code goes on all " + project.bases.length + " base plates in this file.");
+  box.textContent = msgs.join("  ");
+  box.style.display = msgs.length ? "block" : "none";
+}
 function renderRows() {
-  for (let i2 = 0; i2 < 2; i2++) {
-    const host = $("#rows" + i2);
-    host.textContent = "";
-    state.sides[i2].rows.forEach((row, ri) => {
+  const host = $("#zonepanels");
+  host.textContent = "";
+  const gs = zoneList();
+  const order = gs.map((g, i2) => i2).sort((a, b) => gs[a].index - gs[b].index || gs[a].col - gs[b].col);
+  order.forEach((i2) => {
+    const g = gs[i2];
+    const cfg = state.zones[i2] || (state.zones[i2] = newZone(i2));
+    const card = el("section", "card side zonecard");
+    const h = el("h3");
+    h.append(el("span", "zt", zoneTitle(g, gs.length)), el("span", null, "top = first"));
+    card.appendChild(h);
+    cfg.rows.forEach((row, ri) => {
       const r = el("div", "row");
       const ib = el("button", "iconbtn");
       ib.innerHTML = iconSvgMarkup(row.icon, 26) || '<span class="ph">+</span>';
@@ -2883,14 +3356,11 @@ function renderRows() {
       const ctrls = el("div", "ctrls");
       ctrls.appendChild(sel);
       const chip = el("button", "chip");
-      const paint = () => {
-        const f = row.filament || 2;
-        chip.style.background = state.filaments[f - 1] || "#888";
-        chip.textContent = f;
-        chip.title = "Filament " + f + " - click to change";
-        chip.classList.toggle("light", lumOf(state.filaments[f - 1] || "#888") > 0.6);
-      };
-      paint();
+      const f = row.filament || 2;
+      chip.style.background = state.filaments[f - 1] || "#888";
+      chip.textContent = f;
+      chip.title = "Filament " + f + " - click to change";
+      chip.classList.toggle("light", lumOf(state.filaments[f - 1] || "#888") > 0.6);
       chip.onclick = () => {
         row.filament = (row.filament || 2) % state.filaments.length + 1;
         update();
@@ -2903,47 +3373,115 @@ function renderRows() {
       up.title = "move up";
       up.disabled = ri === 0;
       up.onclick = () => {
-        const a = state.sides[i2].rows;
+        const a = cfg.rows;
         [a[ri - 1], a[ri]] = [a[ri], a[ri - 1]];
         update();
       };
       const dn = el("button", "mini", "\u2193");
       dn.title = "move down";
-      dn.disabled = ri === state.sides[i2].rows.length - 1;
+      dn.disabled = ri === cfg.rows.length - 1;
       dn.onclick = () => {
-        const a = state.sides[i2].rows;
+        const a = cfg.rows;
         [a[ri + 1], a[ri]] = [a[ri], a[ri + 1]];
         update();
       };
       const rm = el("button", "mini danger", "\u2715");
       rm.title = "remove row";
       rm.onclick = () => {
-        state.sides[i2].rows.splice(ri, 1);
+        cfg.rows.splice(ri, 1);
         update();
       };
       acts.append(up, dn, rm);
       r.appendChild(acts);
-      host.appendChild(r);
+      card.appendChild(r);
     });
+    const maxRows = g.zonesInCol > 1 ? 3 : 5;
     const addWrap = el("div", "addwrap");
     const add = el("button", "add", "+ Add gesture");
-    add.disabled = state.sides[i2].rows.length >= 5;
+    add.disabled = cfg.rows.length >= maxRows;
     add.onclick = () => {
-      const used = state.sides[i2].rows.map((r) => r.marker);
+      const used = cfg.rows.map((r) => r.marker);
       const next = ["tap1", "tap2", "hold", "tap3", "none"].find((m) => !used.includes(m)) || "none";
-      state.sides[i2].rows.push({ icon: null, marker: next, filament: 2 });
+      cfg.rows.push({ icon: null, marker: next, filament: 2 });
       update();
     };
     const ph = el("button", "add", "+ Placeholder");
     ph.title = "Empty row - keeps the slot so both buttons line up";
-    ph.disabled = state.sides[i2].rows.length >= 5;
+    ph.disabled = cfg.rows.length >= maxRows;
     ph.onclick = () => {
-      state.sides[i2].rows.push({ icon: null, marker: "none", filament: 2 });
+      cfg.rows.push({ icon: null, marker: "none", filament: 2 });
       update();
     };
     addWrap.append(add, ph);
-    host.appendChild(addWrap);
+    card.appendChild(addWrap);
+    host.appendChild(card);
+  });
+  host.classList.toggle("four", gs.length > 2);
+}
+var noSpot = false;
+function renderLabel() {
+  const L = state.label;
+  const inp = $("#codeText");
+  if (document.activeElement !== inp) inp.value = L.text || "";
+  inp.oninput = () => {
+    const wasEmpty = !(L.text || "").trim();
+    L.text = inp.value;
+    if (wasEmpty && inp.value.trim() && !L.placed) {
+      L.placed = autoPlace();
+      noSpot = !L.placed;
+    }
+    update();
+  };
+  $("#findspot").onclick = () => {
+    if (autoPlace()) {
+      state.label.placed = true;
+      noSpot = false;
+    } else noSpot = true;
+    update();
+  };
+  const chip = $("#codeFil");
+  chip.style.background = state.filaments[(L.filament || 2) - 1] || "#888";
+  chip.textContent = L.filament || 2;
+  chip.classList.toggle("light", lumOf(state.filaments[(L.filament || 2) - 1] || "#888") > 0.6);
+  chip.title = "Filament " + (L.filament || 2) + " - click to change";
+  chip.onclick = () => {
+    L.filament = (L.filament || 2) % state.filaments.length + 1;
+    update();
+  };
+  document.querySelectorAll("[data-side]").forEach((b22) => {
+    b22.classList.toggle("on", b22.dataset.side === (L.side || "front"));
+    b22.onclick = () => {
+      L.side = b22.dataset.side;
+      L.placed = false;
+      noSpot = false;
+      if (autoPlace()) L.placed = true;
+      update();
+    };
+  });
+  document.querySelectorAll("[data-label]").forEach((el2) => {
+    const k = el2.dataset.label;
+    if (document.activeElement !== el2) el2.value = L[k];
+    const out = document.querySelector(`[data-labelout="${k}"]`);
+    if (out) out.textContent = (+el2.value).toFixed(1) + " mm";
+    el2.oninput = () => {
+      L[k] = +el2.value;
+      if (out) out.textContent = (+el2.value).toFixed(1) + " mm";
+      update();
+    };
+  });
+  const base = project && project.bases && project.bases[0];
+  if (base) {
+    document.querySelectorAll('[data-label="x"]').forEach((e2) => {
+      e2.min = (base.x0 + 4).toFixed(0);
+      e2.max = (base.x1 - 4).toFixed(0);
+    });
+    document.querySelectorAll('[data-label="y"]').forEach((e2) => {
+      e2.min = (base.y0 + 4).toFixed(0);
+      e2.max = (base.y1 - 4).toFixed(0);
+    });
   }
+  const lab = base ? labelOn(base) : null;
+  $("#codeInfo").textContent = !lab ? L.text ? "" : "Leave empty to print no code." : noSpot ? `No flat area fits ${lab.w.toFixed(1)} \xD7 ${lab.h.toFixed(1)} mm \u2014 lower the text height, or put it on one line.` : `${lab.w.toFixed(1)} \xD7 ${lab.h.toFixed(1)} mm` + (lab.z !== null ? ` on the surface at z = ${lab.z.toFixed(1)} mm` : "");
 }
 function renderFilaments() {
   const host = $("#filaments");
@@ -2963,7 +3501,7 @@ function renderFilaments() {
       rm.onclick = () => {
         state.filaments.splice(i2, 1);
         const max2 = state.filaments.length;
-        state.sides.forEach((sd) => sd.rows.forEach((r) => {
+        state.zones.forEach((z) => z.rows.forEach((r) => {
           if ((r.filament || 2) > max2) r.filament = max2;
         }));
         if (state.markerFilament > max2) state.markerFilament = 0;
@@ -3105,7 +3643,7 @@ function renderPicker(q) {
 }
 function choose(ref) {
   if (!pickTarget) return;
-  state.sides[pickTarget.side].rows[pickTarget.rowIdx].icon = ref;
+  state.zones[pickTarget.side].rows[pickTarget.rowIdx].icon = ref;
   closePicker();
   update();
 }
@@ -3121,7 +3659,8 @@ async function readFile(file) {
     throw new Error("That does not look like a Bambu Studio 3MF.");
   const buttons = analyze(files);
   if (buttons.length < 1) throw new Error('No button with an icon placeholder was found in this file. Please use the original "IKEA BILRESA - Dual Wall Switch Conversion" 3MF.');
-  project = { name: file.name, files, buttons };
+  project = { name: file.name, files, buttons, bases: findBases(files) };
+  fitZones(Math.max(1, Math.min(4, buttons[0].zones.length)));
   const pf = readFilaments(files);
   const untouched = JSON.stringify(state.filaments) === JSON.stringify(defaults().filaments);
   if (untouched) state.filaments = pf.slice();
@@ -3129,7 +3668,7 @@ async function readFile(file) {
   $("#fileinfo").innerHTML = "";
   $("#fileinfo").append(
     el("strong", null, file.name),
-    el("span", null, ` \xB7 ${buttons.length} button${buttons.length > 1 ? "s" : ""} detected \xB7 ${buttons[0].width.toFixed(1)} \xD7 ${buttons[0].height.toFixed(1)} mm`)
+    el("span", null, ` \xB7 ${buttons.reduce((n, b) => n + b.zones.length, 0)} icon zones on ${buttons.length} piece${buttons.length > 1 ? "s" : ""} \xB7 ${buttons[0].width.toFixed(1)} \xD7 ${buttons[0].height.toFixed(1)} mm`)
   );
   $("#drop").classList.add("ok");
   $("#actions").classList.remove("disabled");
@@ -3186,32 +3725,43 @@ function isClosed(tris) {
 function buildJobs() {
   const jobs = [];
   let allClosed = true;
-  for (let i2 = 0; i2 < 2; i2++) {
-    const b = project.buttons[sideIndexToButton(i2)];
-    if (!b) continue;
-    const { groups } = composeSide(i2);
-    const map = wallToObject(b);
+  const gs = zoneList();
+  gs.forEach((g, i2) => {
+    if (!g.zone || !g.button) return;
+    const { groups } = composeZone(g, i2);
+    const map = wallToObject(g.button);
+    const b = g.button;
     const parts = usedFilaments(groups).map((f) => {
       const m = extrude(polysFor(groups, f), b.topZ - state.style.depth, b.topZ + 0.02, map);
       if (m.tris.length && !isClosed(m.tris)) allClosed = false;
       return { filament: f, verts: m.verts, tris: m.tris };
     }).filter((p) => p.tris.length);
-    jobs.push({ button: b, parts });
+    jobs.push({ zone: g.zone, parts });
+  });
+  const labels = [];
+  for (const base of project.bases || []) {
+    const lab = labelOn(base);
+    if (!lab || lab.z === null) continue;
+    const z = lab.z, d = state.label.depth;
+    const m = state.label.side === "back" ? extrude(lab.polys, z - 0.02, z + d, (x2, y) => [x2, y]) : extrude(lab.polys, z - d, z + 0.02, (x2, y) => [x2, y]);
+    if (!m.tris.length) continue;
+    if (!isClosed(m.tris)) allClosed = false;
+    labels.push({ base, name: "Matter code", parts: [{ filament: state.label.filament || 2, verts: m.verts, tris: m.tris }] });
   }
-  return { jobs, allClosed };
+  return { jobs, allClosed, labels };
 }
 async function doDownload() {
   const status = $("#status");
   if (!project) return;
   try {
     status.textContent = "building geometry \u2026";
-    const { jobs, allClosed } = buildJobs();
-    if (!jobs.some((j) => j.parts.length)) {
+    const { jobs, allClosed, labels } = buildJobs();
+    if (!jobs.some((j) => j.parts.length) && !labels.length) {
       status.textContent = "No icons set.";
       return;
     }
     status.textContent = "writing 3MF \u2026";
-    const zip = patch(project.files, jobs, state.filaments);
+    const zip = patch(project.files, jobs, state.filaments, labels);
     if (!allClosed) console.warn("One icon does not produce a fully closed mesh.");
     const base = project.name.replace(/\.3mf$/i, "") + " - custom icons.3mf";
     const r = await offerFile(base, zip, "model/3mf");
@@ -3221,17 +3771,18 @@ async function doDownload() {
     status.textContent = "Error: " + e.message;
   }
 }
-function sideSvg(i2) {
-  const side = composeSide(i2);
-  const g = side.geom;
-  const paths = side.groups.map(
-    (group) => group.map((r) => {
+function sideSvg(col) {
+  const gs = zoneList().map((g, i2) => ({ g, i: i2 })).filter((x2) => x2.g.col === col);
+  if (!gs.length) return "";
+  const w = gs[0].g.w, h = gs[0].g.h;
+  const paths = gs.map(({ g, i: i2 }) => composeZone(g, i2).groups.map(
+    (group) => group.rings.map((r) => {
       let s = "M";
       for (let k = 0; k < r.length; k += 2) s += (k ? "L" : "") + r[k].toFixed(3) + " " + (-r[k + 1]).toFixed(3);
       return s + "Z";
     }).join(" ")
-  ).join(" ");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${g.w}mm" height="${g.h}mm" viewBox="${-g.w / 2} ${-g.h / 2} ${g.w} ${g.h}">
+  ).join(" ")).join(" ");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="${-w / 2} ${-h / 2} ${w} ${h}">
 <path d="${paths}" fill="#000" fill-rule="evenodd"/>
 </svg>`;
 }
@@ -3262,6 +3813,8 @@ function bindStyle() {
 }
 function update() {
   renderAlign();
+  renderLabel();
+  document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === state.view));
   renderFilaments();
   renderRows();
   drawPreview();
@@ -3302,13 +3855,24 @@ function init() {
     }
   };
   $("#swap").onclick = () => {
-    const [a, b] = state.sides;
-    state.sides = [b, a];
+    const n = state.zones.length / 2;
+    state.zones = [...state.zones.slice(n), ...state.zones.slice(0, n)];
     update();
   };
   $("#invert").checked = state.swap;
   $("#invert").onchange = (e) => {
     state.swap = e.target.checked;
+    update();
+  };
+  document.querySelectorAll("[data-view]").forEach((b) => {
+    b.onclick = () => {
+      state.view = b.dataset.view;
+      update();
+    };
+  });
+  $("#autofit").checked = state.autofit !== false;
+  $("#autofit").onchange = (e) => {
+    state.autofit = e.target.checked;
     update();
   };
   $("#reset").onclick = () => {
@@ -3317,6 +3881,7 @@ function init() {
     if (keep) state.filaments = keep.slice();
     bindStyle();
     $("#invert").checked = false;
+    $("#autofit").checked = true;
     update();
   };
   $("#download").onclick = doDownload;

@@ -1,26 +1,32 @@
 # BILRESA Dual Wall Switch — Icon Builder
 
-A browser tool that puts **several icons on each button** of the IKEA BILRESA dual
-wall switch conversion — one per gesture — each in its own filament colour, and
-writes them straight back into the printable 3MF.
+A browser tool that puts **several icons on each button** of the IKEA BILRESA
+wall switch conversions — one per gesture — each in its own filament colour, and
+writes them straight back into the printable 3MF. It handles the two-button and
+the four-button conversion, and can engrave the Matter pairing code into the
+base plate so it stays with the switch after the original housing is gone.
 
 **[→ Open the builder](https://mprokop98.github.io/bilresa-dual-wall-switch-icon-builder/)**
 
 ![The builder with a three-gesture layout in three filament colours](docs/screenshot.png)
 
-The model it works on is
-[**IKEA BILRESA – Dual Wall Switch Conversion** by MatejB](https://makerworld.com/en/collections/24097213-ikea-bilresa-conversion)
-on MakerWorld. That model lets you swap the single icon through Bambu Studio's
-SVG emboss tool. Doing that for three icons per button, aligning them, adding
-gesture markers and giving each one its own colour is a lot of clicking. This
-does it for you.
+It works on the
+[**IKEA BILRESA conversions** by MatejB](https://makerworld.com/en/collections/24097213-ikea-bilresa-conversion)
+on MakerWorld — the dual wall switch and the four-button version, with or
+without the dividing line. Those models let you swap the icons through Bambu
+Studio's SVG emboss tool. Doing that for three icons per button, aligning them,
+adding gesture markers and giving each one its own colour is a lot of clicking.
+This does it for you.
 
 Nothing is uploaded anywhere: the 3MF is unpacked, edited and repacked in your
 own browser.
 
 ## What it does
 
-- **Several icons per button**, one row per gesture, up to five rows
+- **Two-button and four-button conversions.** The number of pressable zones is
+  read from the file: two panels for the dual switch, four for the four-button
+  version, which splits each printed rocker into an upper and a lower half
+- **Several icons per zone**, one row per gesture, up to five rows
 - **Gesture markers** along the outer edge: `·` single, `· ·` double, `· · ·` triple, `—` long press
 - **Placeholder rows** keep a slot empty so both buttons stay aligned
 - **A colour per row.** Each colour becomes its own modifier part on its own
@@ -29,6 +35,10 @@ own browser.
 - **7,447 Material Design Icons**, searchable, plus your own SVG files
 - **Live preview** at true scale in the actual filament colours, with the real
   button outline read from your file
+- **Icons scale to the zone** automatically, so a layout carried over from the
+  dual switch still fits a half-height zone
+- **The Matter pairing code** as a two-colour inlay in the base plate, front or
+  back, with a height map of the part to show where there is a flat area for it
 - **SVG export** per button, if you would rather emboss manually
 
 ## Using it
@@ -44,10 +54,10 @@ from the original file.
 
 ## How it works
 
-Each button in the original file carries its icon as a **modifier part** on a
+Each button in the original file carries its icons as **modifier parts** on a
 second extruder: a 0.4 mm deep prism recessed into the top face, so the top
 layers of the button print in the icon colour. The builder replaces the geometry
-of that part.
+of those parts — one per pressable zone, and one more for every extra colour.
 
 For every icon it parses the SVG path data, flattens curves adaptively, works
 out which sub-paths are holes by nesting depth, triangulates with earcut, splits
@@ -64,10 +74,17 @@ Everything it needs is derived from the uploaded file rather than hard-coded:
   handedness of the placement transform)
 - whether the instance is mirrored, so face winding and the stored mesh
   orientation come out the way Bambu Studio expects
+- how many icon zones a button has, and where each one's band sits on the face
+- whether the two printed pieces are mirror images of each other (the dual
+  conversion) or the same part turned 180° (the four-button one), which decides
+  how the layout is mapped into each piece
 
-Only three files inside the archive are touched: the two sub-models holding the
-button meshes and `model_settings.config` — plus `project_settings.config` when
-colours change. Plate layout, print sequence and every other setting are left
+The pairing code is a new modifier part on the base plate. The part is
+rasterised into a height grid so the builder knows how high the surface is under
+the label, whether it is all one level, and where the largest flat area is.
+
+Only the sub-models holding the button and base meshes are touched, along with
+`model_settings.config` — plus `project_settings.config` when colours change. Plate layout, print sequence and every other setting are left
 exactly as the designer made them.
 
 ## Running it locally
@@ -95,8 +112,13 @@ build step runs on push.
 
 ## Known limits
 
-- Tested with **Bambu Studio** and the v2 file of the dual switch model. Orca
-  Slicer reads the same project format but has not been tested.
+- Tested with **Bambu Studio**, the v2 dual switch file and both four-button
+  files. Orca Slicer reads the same project format but has not been tested.
+- The four-button base plate has very little flat area on the front (about
+  22 × 5.5 mm), so a pairing code usually has to go on the back of it, or stay
+  small. The dual base has room on the front.
+- Below roughly 2.4 mm text height the strokes get thinner than one extrusion
+  of a 0.4 mm nozzle. The tool warns; it cannot print finer than the nozzle.
 - Two of the 7,447 MDI icons produce a mesh that is not perfectly closed. The
   tool says so when it happens; Bambu Studio repairs it on load.
 - Filament slots are slots, not spools. You still map them to what is actually

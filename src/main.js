@@ -1,9 +1,10 @@
 import { unzipSync, strFromU8 } from '../lib/fflate.js';
-import { analyze, patch, wallToObject, readFilaments } from '../lib/threemf.js';
+import { analyze, patch, wallToObject, readFilaments, allZones, findBases, buildHeightMap, areaUnder, findSpot } from '../lib/threemf.js';
 import { flattenPath, svgToRings, extrude, ringsBBox } from '../lib/geom.js';
 import { composeButton, checkBounds, polysFor, usedFilaments } from '../lib/layout.js';
 import { CURATED, CATEGORIES } from './icons-data.js';
 import { PALETTE } from './palette.js';
+import { textRings } from '../lib/text.js';
 
 /* ------------------------------------------------------------------ state */
 
@@ -13,9 +14,13 @@ const MDI_URL = 'https://cdn.jsdelivr.net/npm/@mdi/js@7.4.47/mdi.js';
 const defaults = () => ({
   style: { iconSize: 11, rowGap: 15, offsetY: 0, offsetX: 0, markerSize: 1.3, markerGap: 2.2, depth: 0.4 },
   align: 'bottom',
+  autofit: true,
+  view: 'face',
+  label: { text: '', cap: 3, x: 0, y: 0, filament: 2, depth: 0.4, side: 'front' },
   filaments: ['#FFFFFF', '#A4AAAC'],
   markerFilament: 0,
-  sides: [
+  zonesPerButton: 1,
+  zones: [
     { rows: [
       { icon: { n: 'mdiLightbulbOn' }, marker: 'tap1', filament: 2 },
       { icon: { n: 'mdiBrightness6' }, marker: 'tap2', filament: 2 },
@@ -27,6 +32,28 @@ const defaults = () => ({
   ],
   swap: false,
 });
+
+/** A fresh zone config, used when a file brings more zones than we have. */
+const newZone = (i) => ({ rows: [{ icon: null, marker: 'none', filament: 2 }] });
+
+/**
+ * Grow or shrink the zone configs to match the loaded file.
+ * Zones are stored column-major (left column first), so going from one zone
+ * per button to two has to keep each column's config in its own column.
+ */
+function fitZones(perButton) {
+  const was = Math.max(1, state.zonesPerButton || 1);
+  if (perButton === was) return;
+  const old = state.zones;
+  const out = [];
+  for (let col = 0; col < 2; col++)
+    for (let i = 0; i < perButton; i++) {
+      const prev = i < was ? old[col * was + i] : null;
+      out.push(prev || newZone(out.length));
+    }
+  state.zones = out;
+  state.zonesPerButton = perButton;
+}
 
 let state = defaults();
 let project = null;          // { name, files, buttons }
@@ -46,12 +73,15 @@ function save() {
 function restore() {
   try {
     const s = JSON.parse(localStorage.getItem('bilresa-v2') || 'null');
-    if (s && s.sides && s.sides.length === 2) {
+    if (s && (s.zones || s.sides)) {
       state = Object.assign(defaults(), s);
       state.style = Object.assign(defaults().style, s.style || {});
       if (!Array.isArray(state.filaments) || state.filaments.length < 2) state.filaments = defaults().filaments;
       if (!s.align) { state.align = 'bottom'; state.style.offsetY = 0; }   // migrate pre-alignment layouts
-      state.sides.forEach(sd => sd.rows.forEach(r => { if (!r.filament) r.filament = 2; }));
+      if (!s.zones && s.sides) { state.zones = s.sides; state.zonesPerButton = 1; }   // migrate pre-zone layouts
+      if (!state.zonesPerButton) state.zonesPerButton = Math.max(1, state.zones.length / 2);
+      state.label = Object.assign(defaults().label, s.label || {});
+      state.zones.forEach(z => (z.rows || (z.rows = [])).forEach(r => { if (!r.filament) r.filament = 2; }));
     }
   } catch (e) { }
 }
@@ -115,37 +145,116 @@ async function loadMdi(btn) {
 
 /* ----------------------------------------------------------------- layout */
 
-function sideIndexToButton(i) { return state.swap ? 1 - i : i; }
-
-function buttonGeometry(i) {
-  if (project && project.buttons[sideIndexToButton(i)]) {
-    const b = project.buttons[sideIndexToButton(i)];
-    return { w: b.width, h: b.height, outline: b.outline, real: true };
-  }
-  // nominal rounded rectangle, rounded corners on the outer edge
-  const { w, h, r } = NOMINAL, pts = [];
-  const outerRight = i === 1;
-  const sx = outerRight ? 1 : -1;
-  pts.push([-sx * w / 2, -h / 2], [-sx * w / 2, h / 2]);
-  // top outer corner: from the top edge round to the outer edge
-  for (let k = 8; k >= 0; k--) { const a = Math.PI / 2 * (k / 8); pts.push([sx * (w / 2 - r + r * Math.cos(a)), h / 2 - r + r * Math.sin(a)]); }
-  // bottom outer corner
-  for (let k = 0; k <= 8; k++) { const a = -Math.PI / 2 * (k / 8); pts.push([sx * (w / 2 - r + r * Math.cos(a)), -h / 2 + r + r * Math.sin(a)]); }
-  return { w, h, outline: pts, real: false };
+function buttonOrder() {
+  // which analysed button serves the left / right column
+  return state.swap ? [1, 0] : [0, 1];
 }
 
-function composeSide(i) {
-  const g = buttonGeometry(i);
-  const rows = state.sides[i].rows.map(r => ({ icon: iconRings(r.icon), marker: r.marker, filament: r.filament || 2 }));
+/** Nominal face outline used before a file is loaded. */
+function nominalOutline(rightColumn) {
+  const { w, h, r } = NOMINAL, pts = [];
+  const sx = rightColumn ? 1 : -1;
+  pts.push([-sx * w / 2, -h / 2], [-sx * w / 2, h / 2]);
+  for (let k = 8; k >= 0; k--) { const a = Math.PI / 2 * (k / 8); pts.push([sx * (w / 2 - r + r * Math.cos(a)), h / 2 - r + r * Math.sin(a)]); }
+  for (let k = 0; k <= 8; k++) { const a = -Math.PI / 2 * (k / 8); pts.push([sx * (w / 2 - r + r * Math.cos(a)), -h / 2 + r + r * Math.sin(a)]); }
+  return pts;
+}
+
+/**
+ * Icon zones in reading order: left column top to bottom, then right column.
+ * Comes from the loaded file when there is one, otherwise from nominal sizes.
+ */
+function zoneList() {
+  const out = [];
+  const perCol = Math.max(1, state.zonesPerButton);
+  for (let col = 0; col < 2; col++) {
+    const b = project ? project.buttons[buttonOrder()[col]] : null;
+    const w = b ? b.width : NOMINAL.w, h = b ? b.height : NOMINAL.h;
+    const outline = b ? b.outline : nominalOutline(col === 1);
+    const n = b ? b.zones.length : perCol;
+    for (let i = 0; i < n; i++) {
+      const z = b ? b.zones[i] : null;
+      out.push({
+        col, index: i, zonesInCol: n, zone: z, button: b,
+        w, h, outline,
+        bandH: z ? z.bandH : h / n,
+        bandCY: z ? z.bandCY : h / 2 - (i + 0.5) * (h / n),
+        outerSide: col === 0 ? -1 : 1,
+      });
+    }
+  }
+  return out;
+}
+
+function zoneTitle(g, total) {
+  const side = g.col === 0 ? 'Left' : 'Right';
+  if (g.zonesInCol < 2) return side + ' button';
+  return side + ' · ' + (g.index === 0 ? 'top' : g.index === g.zonesInCol - 1 ? 'bottom' : 'middle ' + g.index);
+}
+
+function composeZone(g, i) {
+  const cfg = state.zones[i] || { rows: [] };
+  const rows = cfg.rows.map(r => ({ icon: iconRings(r.icon), marker: r.marker, filament: r.filament || 2 }));
   const res = composeButton({
     rows, ...state.style,
     markerFilament: state.markerFilament,
     align: state.align,
-    faceH: g.h,
-    outerSide: i === 0 ? -1 : 1,
+    autofit: state.autofit !== false,
+    faceH: g.bandH,
+    zoneCY: g.bandCY,
+    outerSide: g.outerSide,
   });
-  const oob = checkBounds(res.groups, g.w, g.h, 2.0);
-  return { ...res, geom: g, oob };
+  return { ...res, geom: g };
+}
+
+/* ------------------------------------------------------------ matter label */
+
+const hmCache = new WeakMap();
+function heightMapFor(base, side) {
+  side = side || state.label.side || 'front';
+  let per = hmCache.get(base);
+  if (!per) { per = {}; hmCache.set(base, per); }
+  if (!per[side]) per[side] = buildHeightMap(base, 0.5, side);
+  return per[side];
+}
+
+/** Move the label to the largest flat area that fits it. */
+function autoPlace() {
+  const base = project && project.bases && project.bases[0];
+  const lab = base ? labelOn(base) : null;
+  if (!base || !lab) return false;
+  const hm = heightMapFor(base);
+  const spot = findSpot(hm, lab.w, lab.h, state.label.side);
+  if (!spot) return false;
+  // snap to the slider step, but only while the label still sits on one level
+  const snap = v => Math.round(v * 2) / 2;
+  const ok = (x, y) => areaUnder(hm, x, y, lab.w + 1.2, lab.h + 1.2).cover > 0.995;
+  state.label.x = ok(snap(spot.x), snap(spot.y)) ? snap(spot.x) : spot.x;
+  state.label.y = ok(state.label.x, snap(spot.y)) ? snap(spot.y) : spot.y;
+  return true;
+}
+
+/** Rings and surface height for the label on one base plate. */
+function labelOn(base) {
+  const L = state.label;
+  const txt = (L.text || '').toUpperCase();
+  if (!txt.trim()) return null;
+  const t = textRings(txt, L.cap);
+  if (!t.rings.length) return null;
+
+  // read from behind, so the text has to be mirrored in the part
+  const mir = L.side === 'back' ? -1 : 1;
+  const place = r => { const o = new Array(r.length); for (let i = 0; i < r.length; i += 2) { o[i] = mir * r[i] + L.x; o[i + 1] = r[i + 1] + L.y; } return o; };
+  const rings = t.rings.map(place);
+  const polys = t.polys.map(p => ({ outer: place(p.outer), holes: p.holes.map(place) }));
+
+  let z = null, cover = 1;
+  const hm = base ? heightMapFor(base) : null;
+  if (hm) {
+    const a = areaUnder(hm, L.x, L.y, t.w + 1.2, t.h + 1.2);
+    z = a.z; cover = a.cover;
+  }
+  return { rings, polys, w: t.w, h: t.h, z, cover };
 }
 
 /* ---------------------------------------------------------------- preview */
@@ -160,8 +269,10 @@ function drawPreview() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
 
-  const sides = [composeSide(0), composeSide(1)];
-  const BW = sides[0].geom.w, BH = sides[0].geom.h, SEAM = 1.2;
+  if (state.view === 'base') { drawBasePreview(ctx, cssW, cssH); return; }
+  const gs = zoneList();
+  const sides = gs.map(composeZone);
+  const BW = gs[0].w, BH = gs[0].h, SEAM = 1.2;
   const totalW = BW * 2 + SEAM, totalH = BH;
   const pad = 18;
   const s = Math.min((cssW - 2 * pad) / (totalW + 6), (cssH - 2 * pad) / (totalH + 6));
@@ -177,17 +288,34 @@ function drawPreview() {
   ctx.fillRect(0, 0, cssW, cssH);
   ctx.shadowColor = 'rgba(0,0,0,.22)'; ctx.shadowBlur = 16 * s / 6; ctx.shadowOffsetY = 5 * s / 6;
 
-  sides.forEach((side, i) => {
-    const cxMM = (i === 0 ? -(BW + SEAM) / 2 : (BW + SEAM) / 2);
+  // one face per column, drawn once
+  for (let col = 0; col < 2; col++) {
+    const g = gs.find(z => z.col === col) || gs[0];
+    const cxMM = (col === 0 ? -(BW + SEAM) / 2 : (BW + SEAM) / 2);
     const X = x => ox + (cxMM + x) * s;
     const Y = y => oy - y * s;
-
     ctx.beginPath();
-    side.geom.outline.forEach(([px, py], k) => k ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
+    g.outline.forEach(([px, py], k) => k ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
     ctx.closePath();
     ctx.fillStyle = faceFill; ctx.fill();
     ctx.shadowColor = 'transparent';
     ctx.strokeStyle = faceEdge; ctx.lineWidth = 1; ctx.stroke();
+    // divider between pressable zones
+    if (g.zonesInCol > 1) {
+      ctx.strokeStyle = faceEdge; ctx.lineWidth = 1;
+      for (let k = 1; k < g.zonesInCol; k++) {
+        const yy = g.h / 2 - k * (g.h / g.zonesInCol);
+        ctx.beginPath(); ctx.moveTo(X(-g.w / 2), Y(yy)); ctx.lineTo(X(g.w / 2), Y(yy)); ctx.stroke();
+      }
+    }
+    ctx.shadowColor = 'rgba(0,0,0,.22)';
+  }
+
+  sides.forEach((side) => {
+    const cxMM = (side.geom.col === 0 ? -(BW + SEAM) / 2 : (BW + SEAM) / 2);
+    const X = x => ox + (cxMM + x) * s;
+    const Y = y => oy - y * s;
+    ctx.shadowColor = 'transparent';
 
     for (const group of side.groups) {
       ctx.fillStyle = fil[(group.filament || 2) - 1] || '#808080';
@@ -198,13 +326,16 @@ function drawPreview() {
       }
       ctx.fill('evenodd');
     }
-    ctx.shadowColor = 'rgba(0,0,0,.22)';
   });
   ctx.restore();
 
   // messages
   const msgs = [];
-  if (sides[0].oob || sides[1].oob) msgs.push('⚠ Part of the layout sits outside the button face.');
+  for (let col = 0; col < 2; col++) {
+    const all = sides.filter(x => x.geom.col === col).flatMap(x => x.groups);
+    const g = gs.find(z => z.col === col);
+    if (g && checkBounds(all, g.w, g.h, 2.0)) { msgs.push('⚠ Part of the layout sits outside the button face.'); break; }
+  }
   const w = [...new Set([...sides[0].warnings, ...sides[1].warnings])];
   msgs.push(...w.map(t => '⚠ ' + t));
   const box = $('#previewMsg');
@@ -212,15 +343,88 @@ function drawPreview() {
   box.style.display = msgs.length ? 'block' : 'none';
 }
 
+function drawBasePreview(ctx, cssW, cssH) {
+  const base = project && project.bases && project.bases[0];
+  const fil = state.filaments;
+  ctx.fillStyle = '#e6e4df'; ctx.fillRect(0, 0, cssW, cssH);
+  if (!base) {
+    ctx.fillStyle = '#8a8a8f'; ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Load a 3MF to see the base plate.', cssW / 2, cssH / 2);
+    ctx.textAlign = 'start';
+    return;
+  }
+  const pad = 16;
+  const back = state.label.side === 'back';
+  const bw = base.x1 - base.x0, bh = base.y1 - base.y0;
+  const s = Math.min((cssW - 2 * pad) / bw, (cssH - 2 * pad) / bh);
+  const mir = back ? -1 : 1;
+  const X = x => cssW / 2 + mir * (x - (base.x0 + bw / 2)) * s;
+  const Y = y => cssH / 2 - (y - (base.y0 + bh / 2)) * s;
+
+  // shaded height map, far faces first
+  const V = base.verts, T = base.tris, zr = (base.z1 - base.z0) || 1;
+  const order = [];
+  for (let i = 0; i < T.length; i += 3) {
+    const a = T[i] * 3, b = T[i + 1] * 3, c = T[i + 2] * 3;
+    const nz = (V[b] - V[a]) * (V[c + 1] - V[a + 1]) - (V[b + 1] - V[a + 1]) * (V[c] - V[a]);
+    if (back ? nz >= 0 : nz <= 0) continue;
+    order.push([(V[a + 2] + V[b + 2] + V[c + 2]) / 3, a, b, c]);
+  }
+  order.sort((p, q) => back ? q[0] - p[0] : p[0] - q[0]);
+  for (const [z, a, b, c] of order) {
+    const u0 = (z - base.z0) / zr, u = back ? 1 - u0 : u0, g = Math.round(150 + 85 * u);
+    ctx.fillStyle = `rgb(${g},${g},${Math.min(255, g + 4)})`;
+    ctx.beginPath();
+    ctx.moveTo(X(V[a]), Y(V[a + 1])); ctx.lineTo(X(V[b]), Y(V[b + 1])); ctx.lineTo(X(V[c]), Y(V[c + 1]));
+    ctx.closePath(); ctx.fill();
+  }
+
+  const lab = labelOn(base);
+  if (lab) {
+    ctx.fillStyle = fil[(state.label.filament || 2) - 1] || '#111';
+    ctx.beginPath();
+    for (const r of lab.rings) {
+      for (let k = 0; k < r.length; k += 2) k ? ctx.lineTo(X(r[k]), Y(r[k + 1])) : ctx.moveTo(X(r[k]), Y(r[k + 1]));
+      ctx.closePath();
+    }
+    ctx.fill('evenodd');
+    if (lumOf(fil[(state.label.filament || 2) - 1] || '#111') > 0.5) {
+      ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 0.8; ctx.stroke();
+    }
+    ctx.strokeStyle = lab.cover > 0.95 ? 'rgba(31,111,79,.75)' : 'rgba(192,57,43,.8)';
+    ctx.setLineDash([4, 3]); ctx.lineWidth = 1;
+    const ax = X(state.label.x - lab.w / 2 - .6), bx = X(state.label.x + lab.w / 2 + .6);
+    ctx.strokeRect(Math.min(ax, bx), Y(state.label.y + lab.h / 2 + .6), Math.abs(bx - ax), (lab.h + 1.2) * s);
+    ctx.setLineDash([]);
+  }
+  const box = $('#previewMsg');
+  const msgs = [];
+  if (lab && lab.cover < 0.95) msgs.push('⚠ The label does not sit on one flat area — move it or make it smaller.');
+  if (state.label.cap < 2.4 && (state.label.text || '').trim()) msgs.push('⚠ Below about 2.4 mm the strokes get thinner than one extrusion.');
+  if (project.bases.length > 1) msgs.push('The code goes on all ' + project.bases.length + ' base plates in this file.');
+  box.textContent = msgs.join('  ');
+  box.style.display = msgs.length ? 'block' : 'none';
+}
+
 /* ------------------------------------------------------------------- rows */
 
 function renderRows() {
-  for (let i = 0; i < 2; i++) {
-    const host = $('#rows' + i);
-    host.textContent = '';
-    state.sides[i].rows.forEach((row, ri) => {
-      const r = el('div', 'row');
+  const host = $('#zonepanels');
+  host.textContent = '';
+  const gs = zoneList();
+  // show the cards the way the switch looks: both top zones, then both bottom
+  const order = gs.map((g, i) => i).sort((a, b) =>
+    (gs[a].index - gs[b].index) || (gs[a].col - gs[b].col));
+  order.forEach(i => {
+    const g = gs[i];
+    const cfg = state.zones[i] || (state.zones[i] = newZone(i));
+    const card = el('section', 'card side zonecard');
+    const h = el('h3');
+    h.append(el('span', 'zt', zoneTitle(g, gs.length)), el('span', null, 'top = first'));
+    card.appendChild(h);
 
+    cfg.rows.forEach((row, ri) => {
+      const r = el('div', 'row');
       const ib = el('button', 'iconbtn');
       ib.innerHTML = iconSvgMarkup(row.icon, 26) || '<span class="ph">+</span>';
       if (!row.icon) ib.classList.add('empty');
@@ -239,51 +443,100 @@ function renderRows() {
       const ctrls = el('div', 'ctrls');
       ctrls.appendChild(sel);
       const chip = el('button', 'chip');
-      const paint = () => {
-        const f = row.filament || 2;
-        chip.style.background = state.filaments[f - 1] || '#888';
-        chip.textContent = f;
-        chip.title = 'Filament ' + f + ' - click to change';
-        chip.classList.toggle('light', lumOf(state.filaments[f - 1] || '#888') > .6);
-      };
-      paint();
-      chip.onclick = () => {
-        row.filament = ((row.filament || 2) % state.filaments.length) + 1;
-        update();
-      };
+      const f = row.filament || 2;
+      chip.style.background = state.filaments[f - 1] || '#888';
+      chip.textContent = f;
+      chip.title = 'Filament ' + f + ' - click to change';
+      chip.classList.toggle('light', lumOf(state.filaments[f - 1] || '#888') > .6);
+      chip.onclick = () => { row.filament = ((row.filament || 2) % state.filaments.length) + 1; update(); };
       ctrls.appendChild(chip);
       info.appendChild(ctrls);
       r.appendChild(info);
 
       const acts = el('div', 'rowacts');
-      const up = el('button', 'mini', '↑'); up.title = 'move up';
+      const up = el('button', 'mini', '\u2191'); up.title = 'move up';
       up.disabled = ri === 0;
-      up.onclick = () => { const a = state.sides[i].rows; [a[ri - 1], a[ri]] = [a[ri], a[ri - 1]]; update(); };
-      const dn = el('button', 'mini', '↓'); dn.title = 'move down';
-      dn.disabled = ri === state.sides[i].rows.length - 1;
-      dn.onclick = () => { const a = state.sides[i].rows; [a[ri + 1], a[ri]] = [a[ri], a[ri + 1]]; update(); };
-      const rm = el('button', 'mini danger', '✕'); rm.title = 'remove row';
-      rm.onclick = () => { state.sides[i].rows.splice(ri, 1); update(); };
+      up.onclick = () => { const a = cfg.rows; [a[ri - 1], a[ri]] = [a[ri], a[ri - 1]]; update(); };
+      const dn = el('button', 'mini', '\u2193'); dn.title = 'move down';
+      dn.disabled = ri === cfg.rows.length - 1;
+      dn.onclick = () => { const a = cfg.rows; [a[ri + 1], a[ri]] = [a[ri], a[ri + 1]]; update(); };
+      const rm = el('button', 'mini danger', '\u2715'); rm.title = 'remove row';
+      rm.onclick = () => { cfg.rows.splice(ri, 1); update(); };
       acts.append(up, dn, rm);
       r.appendChild(acts);
-      host.appendChild(r);
+      card.appendChild(r);
     });
+
+    const maxRows = g.zonesInCol > 1 ? 3 : 5;
     const addWrap = el('div', 'addwrap');
     const add = el('button', 'add', '+ Add gesture');
-    add.disabled = state.sides[i].rows.length >= 5;
+    add.disabled = cfg.rows.length >= maxRows;
     add.onclick = () => {
-      const used = state.sides[i].rows.map(r => r.marker);
+      const used = cfg.rows.map(r => r.marker);
       const next = ['tap1', 'tap2', 'hold', 'tap3', 'none'].find(m => !used.includes(m)) || 'none';
-      state.sides[i].rows.push({ icon: null, marker: next, filament: 2 });
+      cfg.rows.push({ icon: null, marker: next, filament: 2 });
       update();
     };
     const ph = el('button', 'add', '+ Placeholder');
     ph.title = 'Empty row - keeps the slot so both buttons line up';
-    ph.disabled = state.sides[i].rows.length >= 5;
-    ph.onclick = () => { state.sides[i].rows.push({ icon: null, marker: 'none', filament: 2 }); update(); };
+    ph.disabled = cfg.rows.length >= maxRows;
+    ph.onclick = () => { cfg.rows.push({ icon: null, marker: 'none', filament: 2 }); update(); };
     addWrap.append(add, ph);
-    host.appendChild(addWrap);
+    card.appendChild(addWrap);
+    host.appendChild(card);
+  });
+  host.classList.toggle('four', gs.length > 2);
+}
+
+let noSpot = false;
+
+function renderLabel() {
+  const L = state.label;
+  const inp = $('#codeText');
+  if (document.activeElement !== inp) inp.value = L.text || '';
+  inp.oninput = () => {
+    const wasEmpty = !(L.text || '').trim();
+    L.text = inp.value;
+    if (wasEmpty && inp.value.trim() && !L.placed) { L.placed = autoPlace(); noSpot = !L.placed; }
+    update();
+  };
+  $('#findspot').onclick = () => {
+    if (autoPlace()) { state.label.placed = true; noSpot = false; }
+    else noSpot = true;
+    update();
+  };
+  const chip = $('#codeFil');
+  chip.style.background = state.filaments[(L.filament || 2) - 1] || '#888';
+  chip.textContent = L.filament || 2;
+  chip.classList.toggle('light', lumOf(state.filaments[(L.filament || 2) - 1] || '#888') > .6);
+  chip.title = 'Filament ' + (L.filament || 2) + ' - click to change';
+  chip.onclick = () => { L.filament = ((L.filament || 2) % state.filaments.length) + 1; update(); };
+  document.querySelectorAll('[data-side]').forEach(b2 => {
+    b2.classList.toggle('on', b2.dataset.side === (L.side || 'front'));
+    b2.onclick = () => { L.side = b2.dataset.side; L.placed = false; noSpot = false; if (autoPlace()) L.placed = true; update(); };
+  });
+  document.querySelectorAll('[data-label]').forEach(el2 => {
+    const k = el2.dataset.label;
+    if (document.activeElement !== el2) el2.value = L[k];
+    const out = document.querySelector(`[data-labelout="${k}"]`);
+    if (out) out.textContent = (+el2.value).toFixed(1) + ' mm';
+    el2.oninput = () => {
+      L[k] = +el2.value;
+      if (out) out.textContent = (+el2.value).toFixed(1) + ' mm';
+      update();
+    };
+  });
+  const base = project && project.bases && project.bases[0];
+  if (base) {
+    document.querySelectorAll('[data-label="x"]').forEach(e2 => { e2.min = (base.x0 + 4).toFixed(0); e2.max = (base.x1 - 4).toFixed(0); });
+    document.querySelectorAll('[data-label="y"]').forEach(e2 => { e2.min = (base.y0 + 4).toFixed(0); e2.max = (base.y1 - 4).toFixed(0); });
   }
+  const lab = base ? labelOn(base) : null;
+  $('#codeInfo').textContent = !lab
+    ? (L.text ? '' : 'Leave empty to print no code.')
+    : noSpot
+      ? `No flat area fits ${lab.w.toFixed(1)} × ${lab.h.toFixed(1)} mm — lower the text height, or put it on one line.`
+      : `${lab.w.toFixed(1)} × ${lab.h.toFixed(1)} mm` + (lab.z !== null ? ` on the surface at z = ${lab.z.toFixed(1)} mm` : '');
 }
 
 function renderFilaments() {
@@ -304,7 +557,7 @@ function renderFilaments() {
       rm.onclick = () => {
         state.filaments.splice(i, 1);
         const max = state.filaments.length;
-        state.sides.forEach(sd => sd.rows.forEach(r => { if ((r.filament || 2) > max) r.filament = max; }));
+        state.zones.forEach(z => z.rows.forEach(r => { if ((r.filament || 2) > max) r.filament = max; }));
         if (state.markerFilament > max) state.markerFilament = 0;
         update();
       };
@@ -434,7 +687,7 @@ function renderPicker(q) {
 
 function choose(ref) {
   if (!pickTarget) return;
-  state.sides[pickTarget.side].rows[pickTarget.rowIdx].icon = ref;
+  state.zones[pickTarget.side].rows[pickTarget.rowIdx].icon = ref;
   closePicker();
   update();
 }
@@ -449,7 +702,8 @@ async function readFile(file) {
     throw new Error('That does not look like a Bambu Studio 3MF.');
   const buttons = analyze(files);
   if (buttons.length < 1) throw new Error('No button with an icon placeholder was found in this file. Please use the original "IKEA BILRESA - Dual Wall Switch Conversion" 3MF.');
-  project = { name: file.name, files, buttons };
+  project = { name: file.name, files, buttons, bases: findBases(files) };
+  fitZones(Math.max(1, Math.min(4, buttons[0].zones.length)));
   const pf = readFilaments(files);
   const untouched = JSON.stringify(state.filaments) === JSON.stringify(defaults().filaments);
   if (untouched) state.filaments = pf.slice();
@@ -457,7 +711,7 @@ async function readFile(file) {
   $('#fileinfo').innerHTML = '';
   $('#fileinfo').append(
     el('strong', null, file.name),
-    el('span', null, ` · ${buttons.length} button${buttons.length > 1 ? 's' : ''} detected · ${buttons[0].width.toFixed(1)} × ${buttons[0].height.toFixed(1)} mm`));
+    el('span', null, ` · ${buttons.reduce((n, b) => n + b.zones.length, 0)} icon zones on ${buttons.length} piece${buttons.length > 1 ? 's' : ''} · ${buttons[0].width.toFixed(1)} × ${buttons[0].height.toFixed(1)} mm`));
   $('#drop').classList.add('ok');
   $('#actions').classList.remove('disabled');
   update();
@@ -510,19 +764,33 @@ function isClosed(tris) {
 function buildJobs() {
   const jobs = [];
   let allClosed = true;
-  for (let i = 0; i < 2; i++) {
-    const b = project.buttons[sideIndexToButton(i)];
-    if (!b) continue;
-    const { groups } = composeSide(i);
-    const map = wallToObject(b);
+  const gs = zoneList();
+  gs.forEach((g, i) => {
+    if (!g.zone || !g.button) return;
+    const { groups } = composeZone(g, i);
+    const map = wallToObject(g.button);
+    const b = g.button;
     const parts = usedFilaments(groups).map(f => {
       const m = extrude(polysFor(groups, f), b.topZ - state.style.depth, b.topZ + 0.02, map);
       if (m.tris.length && !isClosed(m.tris)) allClosed = false;
       return { filament: f, verts: m.verts, tris: m.tris };
     }).filter(p => p.tris.length);
-    jobs.push({ button: b, parts });
+    jobs.push({ zone: g.zone, parts });
+  });
+
+  const labels = [];
+  for (const base of (project.bases || [])) {
+    const lab = labelOn(base);
+    if (!lab || lab.z === null) continue;
+    const z = lab.z, d = state.label.depth;
+    const m = state.label.side === 'back'
+      ? extrude(lab.polys, z - 0.02, z + d, (x, y) => [x, y])
+      : extrude(lab.polys, z - d, z + 0.02, (x, y) => [x, y]);
+    if (!m.tris.length) continue;
+    if (!isClosed(m.tris)) allClosed = false;
+    labels.push({ base, name: 'Matter code', parts: [{ filament: state.label.filament || 2, verts: m.verts, tris: m.tris }] });
   }
-  return { jobs, allClosed };
+  return { jobs, allClosed, labels };
 }
 
 async function doDownload() {
@@ -530,10 +798,10 @@ async function doDownload() {
   if (!project) return;
   try {
     status.textContent = 'building geometry …';
-    const { jobs, allClosed } = buildJobs();
-    if (!jobs.some(j => j.parts.length)) { status.textContent = 'No icons set.'; return; }
+    const { jobs, allClosed, labels } = buildJobs();
+    if (!jobs.some(j => j.parts.length) && !labels.length) { status.textContent = 'No icons set.'; return; }
     status.textContent = 'writing 3MF …';
-    const zip = patch(project.files, jobs, state.filaments);
+    const zip = patch(project.files, jobs, state.filaments, labels);
     if (!allClosed) console.warn('One icon does not produce a fully closed mesh.');
     const base = project.name.replace(/\.3mf$/i, '') + ' - custom icons.3mf';
     const r = await offerFile(base, zip, 'model/3mf');
@@ -546,13 +814,14 @@ async function doDownload() {
   }
 }
 
-function sideSvg(i) {
-  const side = composeSide(i);
-  const g = side.geom;
-  const paths = side.groups.map(group =>
-    group.map(r => { let s = 'M'; for (let k = 0; k < r.length; k += 2) s += (k ? 'L' : '') + r[k].toFixed(3) + ' ' + (-r[k + 1]).toFixed(3); return s + 'Z'; }).join(' ')
-  ).join(' ');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${g.w}mm" height="${g.h}mm" viewBox="${-g.w / 2} ${-g.h / 2} ${g.w} ${g.h}">
+function sideSvg(col) {
+  const gs = zoneList().map((g, i) => ({ g, i })).filter(x => x.g.col === col);
+  if (!gs.length) return '';
+  const w = gs[0].g.w, h = gs[0].g.h;
+  const paths = gs.map(({ g, i }) => composeZone(g, i).groups.map(group =>
+    group.rings.map(r => { let s = 'M'; for (let k = 0; k < r.length; k += 2) s += (k ? 'L' : '') + r[k].toFixed(3) + ' ' + (-r[k + 1]).toFixed(3); return s + 'Z'; }).join(' ')
+  ).join(' ')).join(' ');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="${-w / 2} ${-h / 2} ${w} ${h}">
 <path d="${paths}" fill="#000" fill-rule="evenodd"/>
 </svg>`;
 }
@@ -579,6 +848,8 @@ function bindStyle() {
 
 function update() {
   renderAlign();
+  renderLabel();
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === state.view));
   renderFilaments();
   renderRows();
   drawPreview();
@@ -605,13 +876,22 @@ function init() {
     if (f) { try { await readFile(f); } catch (err) { $('#fileinfo').textContent = err.message; drop.classList.remove('ok'); } }
   };
 
-  $('#swap').onclick = () => { const [a, b] = state.sides; state.sides = [b, a]; update(); };
+  $('#swap').onclick = () => {
+    const n = state.zones.length / 2;
+    state.zones = [...state.zones.slice(n), ...state.zones.slice(0, n)];
+    update();
+  };
   $('#invert').checked = state.swap;
   $('#invert').onchange = e => { state.swap = e.target.checked; update(); };
+  document.querySelectorAll('[data-view]').forEach(b => {
+    b.onclick = () => { state.view = b.dataset.view; update(); };
+  });
+  $('#autofit').checked = state.autofit !== false;
+  $('#autofit').onchange = e => { state.autofit = e.target.checked; update(); };
   $('#reset').onclick = () => {
     const keep = project ? readFilaments(project.files) : null;
     state = defaults(); if (keep) state.filaments = keep.slice();
-    bindStyle(); $('#invert').checked = false; update();
+    bindStyle(); $('#invert').checked = false; $('#autofit').checked = true; update();
   };
   $('#download').onclick = doDownload;
   $('#svg0').onclick = () => offerFile('button left.svg', sideSvg(0), 'image/svg+xml');
