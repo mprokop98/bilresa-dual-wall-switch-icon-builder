@@ -1083,8 +1083,8 @@ function analyze(files) {
   const raw = [];
   for (const om of settings.matchAll(/<object id="(\d+)">([\s\S]*?)<\/object>/g)) {
     const objId = om[1], body = om[2];
-    const parts = [...body.matchAll(/<part id="(\d+)" subtype="(\w+)">([\s\S]*?)<\/part>/g)].map((p) => ({ id: p[1], subtype: p[2] }));
-    const mods = parts.filter((p) => p.subtype === "modifier_part");
+    const parts = [...body.matchAll(/<part id="(\d+)" subtype="(\w+)">([\s\S]*?)<\/part>/g)].map((p) => ({ id: p[1], subtype: p[2], name: (/<metadata key="name" value="([^"]*)"/.exec(p[3]) || [, ""])[1] }));
+    const mods = parts.filter((p) => p.subtype === "modifier_part" && !/^Matter code/.test(p.name));
     const base = parts.find((p) => p.subtype === "normal_part");
     if (!mods.length || !base) continue;
     const comps = objComponents[objId] || [];
@@ -1395,6 +1395,14 @@ function maxObjectId(files) {
   }
   return max2;
 }
+function speck(x2, y, z, s = 0.05) {
+  return {
+    filament: 1,
+    empty: true,
+    verts: [x2 + s, y + s, z + s, x2 - s, y - s, z + s, x2 - s, y + s, z - s, x2 + s, y - s, z - s],
+    tris: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]
+  };
+}
 function patch(files, jobs, colors, labels) {
   const out = {};
   for (const k of Object.keys(files)) out[k] = files[k];
@@ -1405,7 +1413,7 @@ function patch(files, jobs, colors, labels) {
     const z = job.zone, b = z.button;
     const inv = invXf(z.modXf);
     const flip = inv ? detXf(inv) < 0 : false;
-    const parts = job.parts.filter((p) => p.tris.length).map((p) => {
+    const toLocal = (p) => {
       const v = new Array(p.verts.length);
       for (let i2 = 0; i2 < p.verts.length; i2 += 3) {
         const q = inv ? applyXf(inv, [p.verts[i2], p.verts[i2 + 1], p.verts[i2 + 2]]) : [p.verts[i2], p.verts[i2 + 1], p.verts[i2 + 2]];
@@ -1422,8 +1430,10 @@ function patch(files, jobs, colors, labels) {
           t[i2 + 2] = p.tris[i2 + 1];
         }
       }
-      return { filament: p.filament, verts: v, tris: t };
-    });
+      return { filament: p.filament, empty: p.empty, verts: v, tris: t };
+    };
+    const parts = job.parts.filter((p) => p.tris.length).map(toLocal);
+    if (!parts.length) parts.push(toLocal(speck(b.cx, z.objCY, b.topZ - 0.2)));
     let sub = strFromU8(out[z.subPath]);
     const objRe = new RegExp('(<object id="' + b.objId + '">[\\s\\S]*?</object>)');
     const partRe = new RegExp('<part id="' + z.modPartId + '" subtype="modifier_part">[\\s\\S]*?</part>');
@@ -1431,14 +1441,10 @@ function patch(files, jobs, colors, labels) {
     const compRe = new RegExp('<component\\b[^>]*objectid="' + z.modPartId + '"[^>]*/>');
     const compTpl = (compRe.exec(main) || [])[0];
     if (!partTpl || !compTpl) throw new Error("Button " + b.objId + ": icon placeholder not found.");
-    const makePart = (id, p, i2) => partTpl.replace(/<part id="\d+"/, `<part id="${id}"`).replace(/\s*<BambuStudioShape\b[\s\S]*?\/>\s*/g, "\n      ").replace(/(<metadata key="name" value=")[^"]*(")/, `$1Icons z${z.index + 1}.${i2 + 1} (Filament ${p.filament})$2`).replace(/(<metadata key="extruder" value=")\d+(")/, `$1${p.filament}$2`).replace(/(<mesh_stat face_count=")\d+(")/, `$1${p.tris.length / 3}$2`);
-    if (!parts.length) {
-      main = main.replace(compRe, "");
-      settings = settings.replace(partRe, "");
-      sub = sub.replace(new RegExp('<object[^>]*\\sid="' + z.modPartId + '"[\\s\\S]*?</object>\\s*'), "");
-      out[z.subPath] = strToU8(sub);
-      continue;
-    }
+    const makePart = (id, p, i2) => partTpl.replace(/<part id="\d+"/, `<part id="${id}"`).replace(/\s*<BambuStudioShape\b[\s\S]*?\/>\s*/g, "\n      ").replace(
+      /(<metadata key="name" value=")[^"]*(")/,
+      p.empty ? `$1Icons z${z.index + 1} (empty)$2` : `$1Icons z${z.index + 1}.${i2 + 1} (Filament ${p.filament})$2`
+    ).replace(/(<metadata key="extruder" value=")\d+(")/, `$1${p.filament}$2`).replace(/(<mesh_stat face_count=")\d+(")/, `$1${p.tris.length / 3}$2`);
     const first = parts[0];
     const meshRe = new RegExp('(<object[^>]*\\sid="' + z.modPartId + '"[^>]*>)[\\s\\S]*?(</object>)');
     if (!meshRe.test(sub)) throw new Error("Icon object " + z.modPartId + " missing in " + z.subPath);
