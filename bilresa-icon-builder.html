@@ -2963,9 +2963,11 @@ var defaults = () => ({
   swap: false
 });
 var newZone = (i2) => ({ rows: [{ icon: null, marker: "none", filament: 2 }] });
+function labelCount() {
+  return Math.max(1, Math.min(state.labels.length, state.zonesPerButton || 1));
+}
 function fitLabels(n) {
   while (state.labels.length < n) state.labels.push({ text: "", x: 0, y: 0 });
-  if (state.labels.length > n) state.labels.length = n;
 }
 function fitZones(perButton) {
   const was = Math.max(1, state.zonesPerButton || 1);
@@ -3182,7 +3184,7 @@ function heightMapFor(base, side) {
   return per[side];
 }
 function labelBand(base, i2) {
-  const n = state.labels.length;
+  const n = labelCount();
   if (n < 2) return [-Infinity, Infinity];
   const h = base.y1 - base.y0, lo = base.y0 + (n - 1 - i2) * (h / n);
   return [lo, lo + h / n];
@@ -3232,10 +3234,10 @@ function labelOn(base, i2) {
 }
 function allLabels(base) {
   const out = [];
-  state.labels.forEach((_, i2) => {
+  for (let i2 = 0; i2 < labelCount(); i2++) {
     const l = labelOn(base, i2);
     if (l) out.push(l);
-  });
+  }
   return out;
 }
 function drawPreview() {
@@ -3519,9 +3521,9 @@ function schedulePlace(i2) {
 }
 function buildLabelUI() {
   const host = $("#codelist");
-  const many = state.labels.length > 1;
+  const many = labelCount() > 1;
   host.textContent = "";
-  labelEls = state.labels.map((L, i2) => {
+  labelEls = state.labels.slice(0, labelCount()).map((L, i2) => {
     const block = el("div", "codeblock");
     if (many) block.appendChild(el("span", "codename", i2 === 0 ? "Upper half" : "Lower half"));
     const row = el("div", "coderow");
@@ -3577,12 +3579,12 @@ function renderLabel() {
   const S = state.labelStyle;
   const host = $("#codelist");
   const base = project && project.bases && project.bases[0];
-  const key = state.labels.length + "|" + (base ? base.objId : "-");
+  const key = labelCount() + "|" + (base ? base.objId : "-");
   if (host.dataset.key !== key) {
     buildLabelUI();
     host.dataset.key = key;
   }
-  state.labels.forEach((L, i2) => {
+  state.labels.slice(0, labelCount()).forEach((L, i2) => {
     const e = labelEls[i2];
     if (!e) return;
     if (document.activeElement !== e.inp) e.inp.value = L.text || "";
@@ -3599,7 +3601,7 @@ function renderLabel() {
     e.info.textContent = !lab ? "" : noSpot.has(i2) ? `No flat area fits ${lab.w.toFixed(1)} \xD7 ${lab.h.toFixed(1)} mm \u2014 lower the text height, or put it on one line.` : `${lab.w.toFixed(1)} \xD7 ${lab.h.toFixed(1)} mm` + (lab.z !== null ? ` on the surface at z = ${lab.z.toFixed(1)} mm` : "");
   });
   if (labelEls.empty)
-    labelEls.empty.style.display = state.labels.some((L) => (L.text || "").trim()) ? "none" : "";
+    labelEls.empty.style.display = state.labels.slice(0, labelCount()).some((L) => (L.text || "").trim()) ? "none" : "";
   const chip = $("#codeFil");
   chip.style.background = state.filaments[(S.filament || 2) - 1] || "#888";
   chip.textContent = S.filament || 2;
@@ -3614,7 +3616,7 @@ function renderLabel() {
     b22.onclick = () => {
       S.side = b22.dataset.side;
       noSpot.clear();
-      state.labels.forEach((L, i2) => {
+      state.labels.slice(0, labelCount()).forEach((L, i2) => {
         if (!L.manual) autoPlace(i2);
       });
       update();
@@ -3627,7 +3629,7 @@ function renderLabel() {
     S.cap = +cap.value;
     $("#capOut").textContent = (+cap.value).toFixed(1) + " mm";
     update();
-    state.labels.forEach((L, i2) => {
+    state.labels.slice(0, labelCount()).forEach((L, i2) => {
       if (!L.manual && (L.text || "").trim()) schedulePlace(i2);
     });
   };
@@ -3899,7 +3901,7 @@ function buildJobs() {
       if (!isClosed(m.tris)) allClosed = false;
       labels.push({
         base,
-        name: "Matter code" + (state.labels.length > 1 ? " " + (lab.index + 1) : ""),
+        name: "Matter code" + (labelCount() > 1 ? " " + (lab.index + 1) : ""),
         parts: [{ filament: S.filament || 2, verts: m.verts, tris: m.tris }]
       });
     }

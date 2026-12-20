@@ -43,9 +43,14 @@ const newZone = (i) => ({ rows: [{ icon: null, marker: 'none', filament: 2 }] })
  * per button to two has to keep each column's config in its own column.
  */
 /** One pairing code per IKEA module: the four-button base holds two. */
+/** How many codes the loaded part needs - one per IKEA module. */
+function labelCount() {
+  return Math.max(1, Math.min(state.labels.length, state.zonesPerButton || 1));
+}
+/** Grow the list when a part needs more codes; never shrink it, or switching
+ *  to the two-button file would throw the second code away. */
 function fitLabels(n) {
   while (state.labels.length < n) state.labels.push({ text: '', x: 0, y: 0 });
-  if (state.labels.length > n) state.labels.length = n;
 }
 
 function fitZones(perButton) {
@@ -244,7 +249,7 @@ function heightMapFor(base, side) {
 
 /** The slice of the plate a code may sit in: one band per IKEA module. */
 function labelBand(base, i) {
-  const n = state.labels.length;
+  const n = labelCount();
   if (n < 2) return [-Infinity, Infinity];
   const h = base.y1 - base.y0, lo = base.y0 + (n - 1 - i) * (h / n);
   return [lo, lo + h / n];
@@ -296,7 +301,7 @@ function labelOn(base, i) {
 /** Every code that has text, with its geometry. */
 function allLabels(base) {
   const out = [];
-  state.labels.forEach((_, i) => { const l = labelOn(base, i); if (l) out.push(l); });
+  for (let i = 0; i < labelCount(); i++) { const l = labelOn(base, i); if (l) out.push(l); }
   return out;
 }
 
@@ -558,9 +563,9 @@ function schedulePlace(i) {
  *  destroy the field the user is typing in. */
 function buildLabelUI() {
   const host = $('#codelist');
-  const many = state.labels.length > 1;
+  const many = labelCount() > 1;
   host.textContent = '';
-  labelEls = state.labels.map((L, i) => {
+  labelEls = state.labels.slice(0, labelCount()).map((L, i) => {
     const block = el('div', 'codeblock');
     if (many) block.appendChild(el('span', 'codename', i === 0 ? 'Upper half' : 'Lower half'));
 
@@ -606,10 +611,10 @@ function renderLabel() {
   const S = state.labelStyle;
   const host = $('#codelist');
   const base = project && project.bases && project.bases[0];
-  const key = state.labels.length + '|' + (base ? base.objId : '-');
+  const key = labelCount() + '|' + (base ? base.objId : '-');
   if (host.dataset.key !== key) { buildLabelUI(); host.dataset.key = key; }
 
-  state.labels.forEach((L, i) => {
+  state.labels.slice(0, labelCount()).forEach((L, i) => {
     const e = labelEls[i];
     if (!e) return;
     if (document.activeElement !== e.inp) e.inp.value = L.text || '';
@@ -627,7 +632,7 @@ function renderLabel() {
       : `${lab.w.toFixed(1)} × ${lab.h.toFixed(1)} mm` + (lab.z !== null ? ` on the surface at z = ${lab.z.toFixed(1)} mm` : '');
   });
   if (labelEls.empty)
-    labelEls.empty.style.display = state.labels.some(L => (L.text || '').trim()) ? 'none' : '';
+    labelEls.empty.style.display = state.labels.slice(0, labelCount()).some(L => (L.text || '').trim()) ? 'none' : '';
 
   const chip = $('#codeFil');
   chip.style.background = state.filaments[(S.filament || 2) - 1] || '#888';
@@ -640,7 +645,7 @@ function renderLabel() {
     b2.classList.toggle('on', b2.dataset.side === (S.side || 'front'));
     b2.onclick = () => {
       S.side = b2.dataset.side; noSpot.clear();
-      state.labels.forEach((L, i) => { if (!L.manual) autoPlace(i); });
+      state.labels.slice(0, labelCount()).forEach((L, i) => { if (!L.manual) autoPlace(i); });
       update();
     };
   });
@@ -649,7 +654,7 @@ function renderLabel() {
   $('#capOut').textContent = (+S.cap).toFixed(1) + ' mm';
   cap.oninput = () => {
     S.cap = +cap.value; $('#capOut').textContent = (+cap.value).toFixed(1) + ' mm'; update();
-    state.labels.forEach((L, i) => { if (!L.manual && (L.text || '').trim()) schedulePlace(i); });
+    state.labels.slice(0, labelCount()).forEach((L, i) => { if (!L.manual && (L.text || '').trim()) schedulePlace(i); });
   };
 }
 
@@ -904,7 +909,7 @@ function buildJobs() {
         : extrude(lab.polys, z - d, z + 0.02, (x, y) => [x, y]);
       if (!m.tris.length) continue;
       if (!isClosed(m.tris)) allClosed = false;
-      labels.push({ base, name: 'Matter code' + (state.labels.length > 1 ? ' ' + (lab.index + 1) : ''),
+      labels.push({ base, name: 'Matter code' + (labelCount() > 1 ? ' ' + (lab.index + 1) : ''),
                     parts: [{ filament: S.filament || 2, verts: m.verts, tris: m.tris }] });
     }
   }
