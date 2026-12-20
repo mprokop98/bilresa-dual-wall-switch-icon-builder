@@ -523,60 +523,95 @@ function renderRows() {
 }
 
 const noSpot = new Set();
+let labelEls = [];
+const placeTimers = new Map();
+
+/** Re-run the automatic placement shortly after typing stops - one timer per
+ *  code, so typing in one field does not cancel another's placement. */
+function schedulePlace(i) {
+  clearTimeout(placeTimers.get(i));
+  placeTimers.set(i, setTimeout(() => {
+    const L = state.labels[i];
+    if (!L || L.manual) return;
+    if (autoPlace(i)) noSpot.delete(i); else noSpot.add(i);
+    update();
+  }, 220));
+}
+
+/** Build the code blocks once; rebuilding them on every keystroke would
+ *  destroy the field the user is typing in. */
+function buildLabelUI() {
+  const host = $('#codelist');
+  const many = state.labels.length > 1;
+  host.textContent = '';
+  labelEls = state.labels.map((L, i) => {
+    const block = el('div', 'codeblock');
+    if (many) block.appendChild(el('span', 'codename', i === 0 ? 'Upper half' : 'Lower half'));
+
+    const row = el('div', 'coderow');
+    const inp = el('input');
+    inp.placeholder = '1234-567-8901 (a space starts a new line)';
+    inp.spellcheck = false; inp.autocomplete = 'off';
+    inp.oninput = () => {
+      L.text = inp.value;
+      update();
+      if (!L.manual && inp.value.trim()) schedulePlace(i);
+    };
+    const find = el('button', 'ghost', 'Find spot');
+    find.title = 'Move this code to the largest flat area';
+    find.onclick = () => { L.manual = false; if (autoPlace(i)) noSpot.delete(i); else noSpot.add(i); update(); };
+    row.append(inp, find);
+    block.appendChild(row);
+
+    const sl = el('div', 'codegrid');
+    const sliders = {};
+    [['x', 'Position \u2190\u2192'], ['y', 'Position \u2191\u2193']].forEach(([k, lbl]) => {
+      const d = el('div', 'sl');
+      const out = el('span');
+      const r = el('input'); r.type = 'range'; r.step = '0.5';
+      r.oninput = () => { L[k] = +r.value; L.manual = true; out.textContent = (+r.value).toFixed(1) + ' mm'; noSpot.delete(i); update(); };
+      d.append(el('b', null, lbl), out, r);
+      sl.appendChild(d);
+      sliders[k] = { r, out };
+    });
+    block.appendChild(sl);
+
+    const info = el('p', 'hint');
+    block.appendChild(info);
+    host.appendChild(block);
+    return { inp, sliders, info };
+  });
+  const empty = el('p', 'hint empty', 'Leave empty to print no code.');
+  host.appendChild(empty);
+  labelEls.empty = empty;
+}
 
 function renderLabel() {
   const S = state.labelStyle;
   const host = $('#codelist');
   const base = project && project.bases && project.bases[0];
-  const many = state.labels.length > 1;
-  host.textContent = '';
+  const key = state.labels.length + '|' + (base ? base.objId : '-');
+  if (host.dataset.key !== key) { buildLabelUI(); host.dataset.key = key; }
 
   state.labels.forEach((L, i) => {
-    const block = el('div', 'codeblock');
-    if (many) block.appendChild(el('span', 'codename', i === 0 ? 'Upper half' : 'Lower half'));
-
-    const row = el('div', 'coderow');
-    const inp = el('input'); inp.id = 'codeText' + i;
-    inp.placeholder = '1234-567-8901 (a space starts a new line)';
-    inp.spellcheck = false; inp.autocomplete = 'off';
-    inp.value = L.text || '';
-    inp.oninput = () => {
-      const wasEmpty = !(L.text || '').trim();
-      L.text = inp.value;
-      if (wasEmpty && inp.value.trim() && !L.placed) { L.placed = autoPlace(i); if (!L.placed) noSpot.add(i); }
-      update();
-    };
-    const find = el('button', 'ghost', 'Find spot');
-    find.title = 'Move this code to the largest flat area';
-    find.onclick = () => { if (autoPlace(i)) { L.placed = true; noSpot.delete(i); } else noSpot.add(i); update(); };
-    row.append(inp, find);
-    block.appendChild(row);
-
-    const sl = el('div', 'codegrid');
-    [['x', 'Position \u2190\u2192'], ['y', 'Position \u2191\u2193']].forEach(([k, lbl]) => {
-      const d = el('div', 'sl');
-      const out = el('span', null, (+L[k]).toFixed(1) + ' mm');
-      const r = el('input'); r.type = 'range'; r.step = '0.5';
-      r.min = base ? (base.x0 + 4).toFixed(0) : -36; r.max = base ? (base.x1 - 4).toFixed(0) : 36;
-      if (k === 'y') { r.min = base ? (base.y0 + 4).toFixed(0) : -36; r.max = base ? (base.y1 - 4).toFixed(0) : 36; }
-      r.value = L[k];
-      r.oninput = () => { L[k] = +r.value; out.textContent = (+r.value).toFixed(1) + ' mm'; noSpot.delete(i); update(); };
-      d.append(el('b', null, lbl), out, r);
-      sl.appendChild(d);
-    });
-    block.appendChild(sl);
-
+    const e = labelEls[i];
+    if (!e) return;
+    if (document.activeElement !== e.inp) e.inp.value = L.text || '';
+    for (const k of ['x', 'y']) {
+      const { r, out } = e.sliders[k];
+      const lo = base ? (k === 'x' ? base.x0 : base.y0) + 4 : -36;
+      const hi = base ? (k === 'x' ? base.x1 : base.y1) - 4 : 36;
+      r.min = lo.toFixed(0); r.max = hi.toFixed(0);
+      if (document.activeElement !== r) r.value = L[k];
+      out.textContent = (+L[k]).toFixed(1) + ' mm';
+    }
     const lab = base ? labelOn(base, i) : null;
-    const info = el('p', 'hint');
-    info.textContent = !lab ? '' : noSpot.has(i)
+    e.info.textContent = !lab ? '' : noSpot.has(i)
       ? `No flat area fits ${lab.w.toFixed(1)} × ${lab.h.toFixed(1)} mm — lower the text height, or put it on one line.`
       : `${lab.w.toFixed(1)} × ${lab.h.toFixed(1)} mm` + (lab.z !== null ? ` on the surface at z = ${lab.z.toFixed(1)} mm` : '');
-    block.appendChild(info);
-    host.appendChild(block);
   });
-
-  if (!state.labels.some(L => (L.text || '').trim()))
-    host.appendChild(el('p', 'hint', 'Leave empty to print no code.'));
+  if (labelEls.empty)
+    labelEls.empty.style.display = state.labels.some(L => (L.text || '').trim()) ? 'none' : '';
 
   const chip = $('#codeFil');
   chip.style.background = state.filaments[(S.filament || 2) - 1] || '#888';
@@ -589,14 +624,17 @@ function renderLabel() {
     b2.classList.toggle('on', b2.dataset.side === (S.side || 'front'));
     b2.onclick = () => {
       S.side = b2.dataset.side; noSpot.clear();
-      state.labels.forEach((L, i) => { L.placed = autoPlace(i); });
+      state.labels.forEach((L, i) => { if (!L.manual) autoPlace(i); });
       update();
     };
   });
   const cap = $('#capSlider');
   if (document.activeElement !== cap) cap.value = S.cap;
   $('#capOut').textContent = (+S.cap).toFixed(1) + ' mm';
-  cap.oninput = () => { S.cap = +cap.value; $('#capOut').textContent = (+cap.value).toFixed(1) + ' mm'; update(); };
+  cap.oninput = () => {
+    S.cap = +cap.value; $('#capOut').textContent = (+cap.value).toFixed(1) + ' mm'; update();
+    state.labels.forEach((L, i) => { if (!L.manual && (L.text || '').trim()) schedulePlace(i); });
+  };
 }
 
 function renderFilaments() {

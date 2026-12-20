@@ -3189,74 +3189,101 @@ function renderRows() {
   host.classList.toggle("four", gs.length > 2);
 }
 var noSpot = /* @__PURE__ */ new Set();
-function renderLabel() {
-  const S = state.labelStyle;
+var labelEls = [];
+var placeTimers = /* @__PURE__ */ new Map();
+function schedulePlace(i2) {
+  clearTimeout(placeTimers.get(i2));
+  placeTimers.set(i2, setTimeout(() => {
+    const L = state.labels[i2];
+    if (!L || L.manual) return;
+    if (autoPlace(i2)) noSpot.delete(i2);
+    else noSpot.add(i2);
+    update();
+  }, 220));
+}
+function buildLabelUI() {
   const host = $("#codelist");
-  const base = project && project.bases && project.bases[0];
   const many = state.labels.length > 1;
   host.textContent = "";
-  state.labels.forEach((L, i2) => {
+  labelEls = state.labels.map((L, i2) => {
     const block = el("div", "codeblock");
     if (many) block.appendChild(el("span", "codename", i2 === 0 ? "Upper half" : "Lower half"));
     const row = el("div", "coderow");
     const inp = el("input");
-    inp.id = "codeText" + i2;
     inp.placeholder = "1234-567-8901 (a space starts a new line)";
     inp.spellcheck = false;
     inp.autocomplete = "off";
-    inp.value = L.text || "";
     inp.oninput = () => {
-      const wasEmpty = !(L.text || "").trim();
       L.text = inp.value;
-      if (wasEmpty && inp.value.trim() && !L.placed) {
-        L.placed = autoPlace(i2);
-        if (!L.placed) noSpot.add(i2);
-      }
       update();
+      if (!L.manual && inp.value.trim()) schedulePlace(i2);
     };
     const find = el("button", "ghost", "Find spot");
     find.title = "Move this code to the largest flat area";
     find.onclick = () => {
-      if (autoPlace(i2)) {
-        L.placed = true;
-        noSpot.delete(i2);
-      } else noSpot.add(i2);
+      L.manual = false;
+      if (autoPlace(i2)) noSpot.delete(i2);
+      else noSpot.add(i2);
       update();
     };
     row.append(inp, find);
     block.appendChild(row);
     const sl = el("div", "codegrid");
+    const sliders = {};
     [["x", "Position \u2190\u2192"], ["y", "Position \u2191\u2193"]].forEach(([k, lbl]) => {
       const d = el("div", "sl");
-      const out = el("span", null, (+L[k]).toFixed(1) + " mm");
+      const out = el("span");
       const r = el("input");
       r.type = "range";
       r.step = "0.5";
-      r.min = base ? (base.x0 + 4).toFixed(0) : -36;
-      r.max = base ? (base.x1 - 4).toFixed(0) : 36;
-      if (k === "y") {
-        r.min = base ? (base.y0 + 4).toFixed(0) : -36;
-        r.max = base ? (base.y1 - 4).toFixed(0) : 36;
-      }
-      r.value = L[k];
       r.oninput = () => {
         L[k] = +r.value;
+        L.manual = true;
         out.textContent = (+r.value).toFixed(1) + " mm";
         noSpot.delete(i2);
         update();
       };
       d.append(el("b", null, lbl), out, r);
       sl.appendChild(d);
+      sliders[k] = { r, out };
     });
     block.appendChild(sl);
-    const lab = base ? labelOn(base, i2) : null;
     const info = el("p", "hint");
-    info.textContent = !lab ? "" : noSpot.has(i2) ? `No flat area fits ${lab.w.toFixed(1)} \xD7 ${lab.h.toFixed(1)} mm \u2014 lower the text height, or put it on one line.` : `${lab.w.toFixed(1)} \xD7 ${lab.h.toFixed(1)} mm` + (lab.z !== null ? ` on the surface at z = ${lab.z.toFixed(1)} mm` : "");
     block.appendChild(info);
     host.appendChild(block);
+    return { inp, sliders, info };
   });
-  if (!state.labels.some((L) => (L.text || "").trim()))
-    host.appendChild(el("p", "hint", "Leave empty to print no code."));
+  const empty = el("p", "hint empty", "Leave empty to print no code.");
+  host.appendChild(empty);
+  labelEls.empty = empty;
+}
+function renderLabel() {
+  const S = state.labelStyle;
+  const host = $("#codelist");
+  const base = project && project.bases && project.bases[0];
+  const key = state.labels.length + "|" + (base ? base.objId : "-");
+  if (host.dataset.key !== key) {
+    buildLabelUI();
+    host.dataset.key = key;
+  }
+  state.labels.forEach((L, i2) => {
+    const e = labelEls[i2];
+    if (!e) return;
+    if (document.activeElement !== e.inp) e.inp.value = L.text || "";
+    for (const k of ["x", "y"]) {
+      const { r, out } = e.sliders[k];
+      const lo = base ? (k === "x" ? base.x0 : base.y0) + 4 : -36;
+      const hi = base ? (k === "x" ? base.x1 : base.y1) - 4 : 36;
+      r.min = lo.toFixed(0);
+      r.max = hi.toFixed(0);
+      if (document.activeElement !== r) r.value = L[k];
+      out.textContent = (+L[k]).toFixed(1) + " mm";
+    }
+    const lab = base ? labelOn(base, i2) : null;
+    e.info.textContent = !lab ? "" : noSpot.has(i2) ? `No flat area fits ${lab.w.toFixed(1)} \xD7 ${lab.h.toFixed(1)} mm \u2014 lower the text height, or put it on one line.` : `${lab.w.toFixed(1)} \xD7 ${lab.h.toFixed(1)} mm` + (lab.z !== null ? ` on the surface at z = ${lab.z.toFixed(1)} mm` : "");
+  });
+  if (labelEls.empty)
+    labelEls.empty.style.display = state.labels.some((L) => (L.text || "").trim()) ? "none" : "";
   const chip = $("#codeFil");
   chip.style.background = state.filaments[(S.filament || 2) - 1] || "#888";
   chip.textContent = S.filament || 2;
@@ -3272,7 +3299,7 @@ function renderLabel() {
       S.side = b22.dataset.side;
       noSpot.clear();
       state.labels.forEach((L, i2) => {
-        L.placed = autoPlace(i2);
+        if (!L.manual) autoPlace(i2);
       });
       update();
     };
@@ -3284,6 +3311,9 @@ function renderLabel() {
     S.cap = +cap.value;
     $("#capOut").textContent = (+cap.value).toFixed(1) + " mm";
     update();
+    state.labels.forEach((L, i2) => {
+      if (!L.manual && (L.text || "").trim()) schedulePlace(i2);
+    });
   };
 }
 function renderFilaments() {
