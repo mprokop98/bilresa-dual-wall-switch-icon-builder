@@ -131,7 +131,8 @@ details.help a{color:var(--acc)}
   body{overflow:auto;display:block;height:auto;min-height:100%}
   main.stage{display:block;padding:12px}
   section.pane{margin-bottom:10px}
-  .canvaswrap{height:min(58vh,440px)}
+  /* flex:1 would win over the height here, collapsing the canvas */
+  .canvaswrap{flex:none;height:min(60vh,460px);min-height:260px}
   aside.config{overflow:visible}
 }
 @media (max-width:720px){ aside.config{grid-template-columns:1fr} }

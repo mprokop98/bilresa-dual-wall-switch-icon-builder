@@ -1013,7 +1013,7 @@ function readMesh(xml, objectId) {
     tris.push(+t[1], +t[2], +t[3]);
   return { verts, tris };
 }
-function topOutline(verts, tris, topZ, eps = 1e-3) {
+function topOutlines(verts, tris, topZ, eps = 1e-3) {
   const onTop = (i2) => Math.abs(verts[3 * i2 + 2] - topZ) < eps;
   const edges = /* @__PURE__ */ new Map();
   for (let i2 = 0; i2 < tris.length; i2 += 3) {
@@ -1028,18 +1028,37 @@ function topOutline(verts, tris, topZ, eps = 1e-3) {
     }
   }
   const bnd = [...edges.values()].filter((e) => e.n === 1);
-  if (!bnd.length) return null;
+  if (!bnd.length) return [];
   const next = /* @__PURE__ */ new Map();
-  for (const e of bnd) next.set(e.a, e.b);
-  const loop = [];
-  let cur = bnd[0].a;
-  for (let i2 = 0; i2 < bnd.length + 2; i2++) {
-    loop.push([verts[3 * cur], verts[3 * cur + 1]]);
-    const nx = next.get(cur);
-    if (nx === void 0 || nx === bnd[0].a) break;
-    cur = nx;
+  for (const e of bnd) {
+    let l = next.get(e.a);
+    if (!l) next.set(e.a, l = []);
+    l.push(e.b);
   }
-  return loop.length >= 3 ? loop : null;
+  const unused = new Set(bnd.map((e) => e.a + ":" + e.b));
+  const loops = [];
+  for (const start of bnd) {
+    if (!unused.has(start.a + ":" + start.b)) continue;
+    const loop = [];
+    let cur = start.a;
+    for (let guard = 0; guard <= bnd.length; guard++) {
+      loop.push([verts[3 * cur], verts[3 * cur + 1]]);
+      const outs = next.get(cur) || [];
+      let nx = null;
+      for (const o of outs) {
+        const k = cur + ":" + o;
+        if (unused.has(k)) {
+          unused.delete(k);
+          nx = o;
+          break;
+        }
+      }
+      if (nx === null || nx === start.a) break;
+      cur = nx;
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  return loops;
 }
 function analyze(files) {
   const settings = strFromU8(files["Metadata/model_settings.config"]);
@@ -1107,10 +1126,11 @@ function analyze(files) {
     }
     if (!zones.length) continue;
     const downSign = zones.length === 1 ? zones[0].objCY - cy >= 0 ? 1 : -1 : 1;
-    const outline = topOutline(bv, bm.tris, topZ) || [];
+    const outlines = topOutlines(bv, bm.tris, topZ);
+    const pts = outlines.flat();
     const span = (sel) => {
       let a = Infinity, b = -Infinity;
-      for (const p of outline) if (sel(p[0])) {
+      for (const p of pts) if (sel(p[0])) {
         a = Math.min(a, p[1]);
         b = Math.max(b, p[1]);
       }
@@ -1130,7 +1150,7 @@ function analyze(files) {
       outerSign,
       downSign,
       hand,
-      outline,
+      outlines,
       zones
     });
   }
@@ -1144,7 +1164,7 @@ function analyze(files) {
   for (const b of raw) {
     b.sx = (b.isLeft ? -1 : 1) * b.outerSign;
     b.sy = (b.flipY ? 1 : -1) * b.downSign;
-    b.outline = b.outline.map(([x2, y]) => [b.sx * (x2 - b.cx), b.sy * (y - b.cy)]);
+    b.outlines = b.outlines.map((loop) => loop.map(([x2, y]) => [b.sx * (x2 - b.cx), b.sy * (y - b.cy)]));
     const n = b.zones.length, bandH = b.height / n;
     b.zones.forEach((z) => {
       z.wallCY = b.sy * (z.objCY - b.cy);
@@ -2783,7 +2803,7 @@ function zoneList() {
   for (let col = 0; col < 2; col++) {
     const b = project ? project.buttons[buttonOrder()[col]] : null;
     const w = b ? b.width : NOMINAL.w, h = b ? b.height : NOMINAL.h;
-    const outline = b ? b.outline : nominalOutline(col === 1);
+    const outlines = b ? b.outlines : [nominalOutline(col === 1)];
     const n = b ? b.zones.length : perCol;
     for (let i2 = 0; i2 < n; i2++) {
       const z = b ? b.zones[i2] : null;
@@ -2795,7 +2815,7 @@ function zoneList() {
         button: b,
         w,
         h,
-        outline,
+        outlines,
         bandH: z ? z.bandH : h / n,
         bandCY: z ? z.bandCY : h / 2 - (i2 + 0.5) * (h / n),
         outerSide: col === 0 ? -1 : 1
@@ -2915,15 +2935,17 @@ function drawPreview() {
     const X = (x2) => ox + (cxMM + x2) * s;
     const Y = (y) => oy - y * s;
     ctx.beginPath();
-    g.outline.forEach(([px, py], k) => k ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
-    ctx.closePath();
+    for (const loop of g.outlines) {
+      loop.forEach(([px, py], k) => k ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
+      ctx.closePath();
+    }
     ctx.fillStyle = faceFill;
     ctx.fill();
     ctx.shadowColor = "transparent";
     ctx.strokeStyle = faceEdge;
     ctx.lineWidth = 1;
     ctx.stroke();
-    if (g.zonesInCol > 1) {
+    if (g.zonesInCol > 1 && g.outlines.length < g.zonesInCol) {
       ctx.strokeStyle = faceEdge;
       ctx.lineWidth = 1;
       for (let k = 1; k < g.zonesInCol; k++) {

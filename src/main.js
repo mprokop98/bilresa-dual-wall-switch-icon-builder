@@ -170,13 +170,13 @@ function zoneList() {
   for (let col = 0; col < 2; col++) {
     const b = project ? project.buttons[buttonOrder()[col]] : null;
     const w = b ? b.width : NOMINAL.w, h = b ? b.height : NOMINAL.h;
-    const outline = b ? b.outline : nominalOutline(col === 1);
+    const outlines = b ? b.outlines : [nominalOutline(col === 1)];
     const n = b ? b.zones.length : perCol;
     for (let i = 0; i < n; i++) {
       const z = b ? b.zones[i] : null;
       out.push({
         col, index: i, zonesInCol: n, zone: z, button: b,
-        w, h, outline,
+        w, h, outlines,
         bandH: z ? z.bandH : h / n,
         bandCY: z ? z.bandCY : h / 2 - (i + 0.5) * (h / n),
         outerSide: col === 0 ? -1 : 1,
@@ -295,13 +295,15 @@ function drawPreview() {
     const X = x => ox + (cxMM + x) * s;
     const Y = y => oy - y * s;
     ctx.beginPath();
-    g.outline.forEach(([px, py], k) => k ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
-    ctx.closePath();
+    for (const loop of g.outlines) {
+      loop.forEach(([px, py], k) => k ? ctx.lineTo(X(px), Y(py)) : ctx.moveTo(X(px), Y(py)));
+      ctx.closePath();
+    }
     ctx.fillStyle = faceFill; ctx.fill();
     ctx.shadowColor = 'transparent';
     ctx.strokeStyle = faceEdge; ctx.lineWidth = 1; ctx.stroke();
-    // divider between pressable zones
-    if (g.zonesInCol > 1) {
+    // zone divider, unless the part already has a moulded one
+    if (g.zonesInCol > 1 && g.outlines.length < g.zonesInCol) {
       ctx.strokeStyle = faceEdge; ctx.lineWidth = 1;
       for (let k = 1; k < g.zonesInCol; k++) {
         const yy = g.h / 2 - k * (g.h / g.zonesInCol);
